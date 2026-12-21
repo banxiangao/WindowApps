@@ -3,12 +3,12 @@
 Keeps the process tree rooted at the cmd.exe that ran dlltrace_root.cmd (the test command) and, for these processes,
 every image load. Writes, into OUT:
   processes.csv  one line per traced process (guid, parent guid, image, command line)
-  dll_loads.csv  one line per (process image, loaded module), with the module's category, company and signature
+  dll_loads.csv  one line per (process role, process image, loaded module), with the module's category, company and signature
   summary.json   counts per category, the Windows system DLLs with the number of traced processes that loaded each,
                  and the test result counters found in TRX / JUnit files
 usage: python summarize.py OUT
 """
-import csv, glob, io, json, os, re, sys
+import csv, glob, io, json, ntpath, os, re, sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
@@ -102,7 +102,7 @@ else:
         elif eid == 7:
             loads[d.get('ProcessGuid')].append(d)
     roots = [g for g, p in procs.items() if 'dlltrace_root.cmd' in p['cmdline'].lower()
-             and os.path.basename(p['image']).lower() == 'cmd.exe']
+             and ntpath.basename(p['image']).lower() == 'cmd.exe']
     children = defaultdict(list)
     for g, p in procs.items():
         children[p['parent']].append(g)
@@ -112,43 +112,86 @@ else:
         if g not in tree:
             tree.add(g)
             todo.extend(children[g])
+    # role of each traced process: 'test' (test host / test executable), 'test-child' (started by one), or 'tool'
+    # (cmd, conhost, the dotnet test / MSBuild / ctest drivers and what they start). DLL sets are reported for test
+    # processes only; tooling is reported separately.
+    ws = os.environ.get('GITHUB_WORKSPACE', '').lower()
+    TOOLS = {'cmd.exe', 'conhost.exe', 'ctest.exe', 'tar.exe', 'msbuild.exe', 'vbcscompiler.exe', 'git.exe', 'cmake.exe'}
+
+    def own_role(p):
+        img, cmd, path = ntpath.basename(p['image']).lower(), p['cmdline'].lower(), p['image'].lower()
+        if img in TOOLS:
+            return 'tool'
+        if img.startswith('testhost'):
+            return 'test'
+        if img == 'dotnet.exe':
+            if 'testhost' in cmd or (' exec ' in cmd and 'msbuild' not in cmd and 'test' in cmd):
+                return 'test'
+            return 'tool'
+        if ws and path.startswith(ws):
+            return 'test'                 # executable built from the target (test program, test app host)
+        return None
+
+    role, todo = {}, [(g, None) for g in roots]
+    while todo:
+        g, parent_role = todo.pop()
+        if g in role:
+            continue
+        own = own_role(procs[g])
+        if own == 'test':
+            r = 'test'
+        elif parent_role in ('test', 'test-child') and ntpath.basename(procs[g]['image']).lower() != 'conhost.exe':
+            r = 'test-child'
+        else:
+            r = 'tool'
+        role[g] = r
+        todo.extend((c, r) for c in children[g])
     with open(os.path.join(out, 'processes.csv'), 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
-        w.writerow(['guid', 'parent', 'image', 'cmdline'])
+        w.writerow(['guid', 'parent', 'role', 'image', 'cmdline'])
         for g in sorted(tree):
             p = procs[g]
-            w.writerow([g, p['parent'], p['image'], p['cmdline'][:2000]])
+            w.writerow([g, p['parent'], role.get(g, ''), p['image'], p['cmdline'][:2000]])
     rows = {}
-    procs_per_sysdll = defaultdict(set)
+    sysdll_test, sysdll_tool = defaultdict(set), defaultdict(set)
     for g in tree:
-        pimg = os.path.basename(procs[g]['image']).lower()
+        pimg = ntpath.basename(procs[g]['image']).lower()
+        r = role.get(g, 'tool')
         for d in loads.get(g, []):
             mod = d.get('ImageLoaded', '')
-            key = (pimg, mod.lower())
+            key = (r, pimg, mod.lower())
             if key not in rows:
-                rows[key] = [pimg, mod, category(mod), d.get('Company', ''), d.get('OriginalFileName', ''),
+                rows[key] = [r, pimg, mod, category(mod), d.get('Company', ''), d.get('OriginalFileName', ''),
                              d.get('Signed', ''), d.get('Signature', ''), 0]
-            rows[key][-1] += 1                # number of traced processes with this image that loaded the module
+            rows[key][-1] += 1                # number of traced processes (this role and image) that loaded the module
             if category(mod) == 'windows-system':
-                procs_per_sysdll[os.path.basename(mod).lower()].add(g)
+                (sysdll_tool if r == 'tool' else sysdll_test)[ntpath.basename(mod).lower()].add(g)
     with open(os.path.join(out, 'dll_loads.csv'), 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
-        w.writerow(['process_image', 'module', 'category', 'company', 'original_file_name', 'signed', 'signature', 'n_processes'])
+        w.writerow(['role', 'process_image', 'module', 'category', 'company', 'original_file_name', 'signed', 'signature',
+                    'n_processes'])
         w.writerows(sorted(rows.values()))
     by_cat = defaultdict(set)
-    for (_, mod), r in rows.items():
-        by_cat[r[2]].add(mod)
+    for (r, _, mod), row in rows.items():
+        if r != 'tool':
+            by_cat[row[3]].add(mod)
+    test_procs = [g for g in tree if role.get(g) != 'tool']
     summary.update({
         'n_root_processes': len(roots),
         'n_traced_processes': len(tree),
-        'process_images': sorted({os.path.basename(procs[g]['image']).lower() for g in tree}),
-        'n_modules_by_category': {k: len(v) for k, v in sorted(by_cat.items())},
-        'windows_system_dlls': {k: len(v) for k, v in sorted(procs_per_sysdll.items())},
+        'n_test_processes': len(test_procs),
+        'test_process_images': sorted({ntpath.basename(procs[g]['image']).lower() for g in test_procs}),
+        'tool_process_images': sorted({ntpath.basename(procs[g]['image']).lower() for g in tree if role.get(g) == 'tool'}),
+        'n_modules_by_category': {k: len(v) for k, v in sorted(by_cat.items())},     # test processes only
+        'windows_system_dlls': {k: len(v) for k, v in sorted(sysdll_test.items())},  # test processes only
+        'windows_system_dlls_tooling': {k: len(v) for k, v in sorted(sysdll_tool.items())},
     })
     if not roots:
         summary['error'] = 'root process (dlltrace_root.cmd) not found in the Sysmon events'
+    elif not test_procs:
+        summary['error'] = 'no test process recognised in the traced tree'
 
 with open(os.path.join(out, 'summary.json'), 'w', encoding='utf-8') as fh:
     json.dump(summary, fh, indent=1)
-print(json.dumps({k: v for k, v in summary.items() if k != 'windows_system_dlls'}, indent=1))
-print('windows system DLLs:', len(summary.get('windows_system_dlls', {})))
+print(json.dumps({k: v for k, v in summary.items() if not k.startswith('windows_system_dlls')}, indent=1))
+print('windows system DLLs loaded by test processes:', len(summary.get('windows_system_dlls', {})))

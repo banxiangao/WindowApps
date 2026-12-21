@@ -1,9 +1,0 @@
-[
-  {"id": "materialdesign", "repo": "MaterialDesignInXAML/MaterialDesignInXamlToolkit", "ref": "", "kind": "dotnet", "build": "", "test": ""},
-  {"id": "usbipd-win", "repo": "dorssel/usbipd-win", "ref": "", "kind": "dotnet", "fetch_depth": 0,
-   "build": "dotnet build -c Release --property:Platform=x64",
-   "test": "dotnet test -c Release --no-build --property:Platform=x64"},
-  {"id": "text-grab", "repo": "TheJoeFin/Text-Grab", "ref": "", "kind": "dotnet",
-   "build": "dotnet build Tests.Core/Tests.Core.csproj -c Release && dotnet build Tests.Core.Windows/Tests.Core.Windows.csproj -c Release -r win-x64 && dotnet build Tests/Tests.csproj -c Release -r win-x64",
-   "test": "dotnet test --project Tests.Core/Tests.Core.csproj -c Release --no-build & dotnet test --project Tests.Core.Windows/Tests.Core.Windows.csproj -c Release -r win-x64 --no-build & dotnet test --project Tests/Tests.csproj -c Release -r win-x64 --no-build"}
-]

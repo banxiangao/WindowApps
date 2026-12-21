@@ -17,7 +17,7 @@ Run: Actions → trace-dll-loads → Run workflow. Each job uploads an artifact 
 
 - `summary.json`: build and test exit codes, test counters (TRX / JUnit), traced processes, number of modules per
   category, and each Windows system DLL with the number of traced processes that loaded it
-- `dll_loads.csv`: every (process image, loaded module) pair with category, company and signature
+- `dll_loads.csv`: every (process role, process image, loaded module) triple (role: test, test-child or tool) with category, company and signature
 - `processes.csv`, `build.log`, `test.log`, test result files
 
 What is recorded is which DLLs the test processes *loaded*, not which functions they called.
