@@ -47,7 +47,7 @@ jobs:
           ref: ${{ matrix.target.ref }}
           path: target
           submodules: recursive
-          fetch-depth: ${{ matrix.target.fetch_depth || 1 }}     # 0 (full history) for repositories versioned from git history
+          fetch-depth: ${{ matrix.target.fetch_depth || 1 }}     # "0" (a string: the number 0 would fall back to 1) for full history
       - name: .NET SDK from the target's global.json
         if: hashFiles('target/global.json') != ''
         continue-on-error: true

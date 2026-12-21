@@ -4,7 +4,7 @@
   {"id": "pkhex", "repo": "kwsch/PKHeX", "ref": "", "kind": "dotnet",
    "build": "dotnet build PKHeX.slnx -c Release",
    "test": "dotnet test PKHeX.slnx --no-build -c Release --logger trx --results-directory \"%OUT%\\testresults\""},
-  {"id": "usbipd-win", "repo": "dorssel/usbipd-win", "ref": "", "kind": "dotnet", "fetch_depth": 0,
+  {"id": "usbipd-win", "repo": "dorssel/usbipd-win", "ref": "", "kind": "dotnet", "fetch_depth": "0",
    "build": "dotnet build -c Release --property:Platform=x64",
    "test": "dotnet test -c Release --no-build --property:Platform=x64"},
   {"id": "text-grab", "repo": "TheJoeFin/Text-Grab", "ref": "", "kind": "dotnet",

@@ -1,0 +1,5 @@
+[
+  {"id": "usbipd-win", "repo": "dorssel/usbipd-win", "ref": "", "kind": "dotnet", "fetch_depth": "0",
+   "build": "dotnet build -c Release --property:Platform=x64",
+   "test": "dotnet test -c Release --no-build --property:Platform=x64"}
+]
