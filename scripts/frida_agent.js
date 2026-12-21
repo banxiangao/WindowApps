@@ -29,6 +29,38 @@ const SKIP_ANY_DLL = new Set(['_setjmp', '_setjmpex', 'setjmp', 'longjmp', '__ch
   '_local_unwind', '_local_unwind2', '_global_unwind2', '_except_handler2', '_except_handler3', '_except_handler4_common',
   '__report_gsfailure', '_abnormal_termination', 'abort', 'exit', '_exit', '_Exit', 'quick_exit', 'terminate']);
 
+// infrastructure functions Frida's own runtime uses (heap, locks, TLS, last error, memory protection, thread suspension
+// and context, waits, timers, memory copy): hooking them can deadlock or crash the process, so they are not hooked and
+// are reported as not instrumented.
+const INFRA = new Set([
+  'RtlAllocateHeap', 'RtlFreeHeap', 'RtlReAllocateHeap', 'RtlSizeHeap', 'RtlEnterCriticalSection', 'RtlLeaveCriticalSection',
+  'RtlTryEnterCriticalSection', 'RtlAcquireSRWLockExclusive', 'RtlAcquireSRWLockShared', 'RtlReleaseSRWLockExclusive',
+  'RtlReleaseSRWLockShared', 'RtlTryAcquireSRWLockExclusive', 'RtlTryAcquireSRWLockShared', 'RtlSleepConditionVariableSRW',
+  'RtlSleepConditionVariableCS', 'RtlWakeConditionVariable', 'RtlWakeAllConditionVariable', 'RtlGetLastWin32Error',
+  'RtlSetLastWin32Error', 'RtlRestoreLastWin32Error', 'RtlFlsGetValue', 'RtlFlsSetValue', 'RtlCopyMemory', 'RtlMoveMemory',
+  'RtlFillMemory', 'RtlZeroMemory', 'RtlCompareMemory', 'RtlQueryPerformanceCounter', 'RtlGetCurrentProcessorNumber',
+  'NtProtectVirtualMemory', 'ZwProtectVirtualMemory', 'NtFlushInstructionCache', 'ZwFlushInstructionCache',
+  'NtQueryVirtualMemory', 'ZwQueryVirtualMemory', 'NtAllocateVirtualMemory', 'ZwAllocateVirtualMemory',
+  'NtFreeVirtualMemory', 'ZwFreeVirtualMemory', 'NtGetContextThread', 'ZwGetContextThread', 'NtSetContextThread',
+  'ZwSetContextThread', 'NtSuspendThread', 'ZwSuspendThread', 'NtResumeThread', 'ZwResumeThread',
+  'NtWaitForSingleObject', 'ZwWaitForSingleObject', 'NtWaitForMultipleObjects', 'ZwWaitForMultipleObjects',
+  'NtDelayExecution', 'ZwDelayExecution', 'NtYieldExecution', 'ZwYieldExecution', 'NtQueryPerformanceCounter',
+  'ZwQueryPerformanceCounter', 'NtSetEvent', 'ZwSetEvent', 'NtClearEvent', 'ZwClearEvent',
+  'HeapAlloc', 'HeapFree', 'HeapReAlloc', 'HeapSize', 'GetProcessHeap', 'EnterCriticalSection', 'LeaveCriticalSection',
+  'TryEnterCriticalSection', 'AcquireSRWLockExclusive', 'AcquireSRWLockShared', 'ReleaseSRWLockExclusive',
+  'ReleaseSRWLockShared', 'TryAcquireSRWLockExclusive', 'TryAcquireSRWLockShared', 'SleepConditionVariableSRW',
+  'SleepConditionVariableCS', 'WakeConditionVariable', 'WakeAllConditionVariable', 'TlsGetValue', 'TlsSetValue',
+  'TlsGetValue2', 'FlsGetValue', 'FlsSetValue', 'FlsGetValue2', 'GetLastError', 'SetLastError', 'VirtualProtect', 'VirtualProtectEx',
+  'VirtualQuery', 'VirtualQueryEx', 'VirtualAlloc', 'VirtualAllocEx', 'VirtualFree', 'VirtualFreeEx', 'FlushInstructionCache',
+  'GetCurrentThread', 'GetCurrentThreadId', 'GetCurrentProcess', 'GetCurrentProcessId', 'Sleep', 'SleepEx',
+  'SwitchToThread', 'WaitForSingleObject', 'WaitForSingleObjectEx', 'WaitForMultipleObjects', 'WaitForMultipleObjectsEx',
+  'SetEvent', 'ResetEvent', 'SuspendThread', 'ResumeThread', 'GetThreadContext', 'SetThreadContext',
+  'QueryPerformanceCounter', 'QueryPerformanceFrequency', 'GetTickCount', 'GetTickCount64',
+  'malloc', 'free', 'calloc', 'realloc', '_malloc_base', '_free_base', '_calloc_base', '_realloc_base', '_msize',
+  'memcpy', 'memmove', 'memset', 'memcmp', 'memchr', '_errno', '__doserrno',
+]);
+let nInfra = 0;
+
 const hooked = new Set();          // module paths already processed
 const modmap = new ModuleMap();
 let nHooks = 0, nFailed = 0;
@@ -51,37 +83,33 @@ function hookModule(m) {
   const byAddr = new Map();      // aliases: several names, one address
   for (const e of exps) {
     if (e.type !== 'function' || SKIP.has(dll + '!' + e.name) || SKIP_ANY_DLL.has(e.name)) continue;
+    if (INFRA.has(e.name) || e.name.startsWith('Interlocked')) { nInfra++; continue; }
     const k = e.address.toString();
     if (!byAddr.has(k)) byAddr.set(k, { address: e.address, names: [] });
     byAddr.get(k).names.push(e.name);
   }
-  Interceptor.beginTransaction();
-  try {
-    for (const { address, names } of byAddr.values()) {
-      const state = { calls: 0, classes: new Set(), listener: null };
-      try {
-        state.listener = Interceptor.attach(address, {
-          onEnter() {
-            if (state.calls >= MAX_SAMPLES) return;
-            state.calls++;
-            const c = callerClass(this.returnAddress);
-            if (!state.classes.has(c)) {
-              state.classes.add(c);
-              send({ t: 'call', dll: dll, names: names, caller: c });
-            }
-            if (state.calls === MAX_SAMPLES && state.listener !== null) {
-              const l = state.listener; state.listener = null;
-              setTimeout(() => { try { l.detach(); } catch (e) {} }, 0);
-            }
+  for (const { address, names } of byAddr.values()) {
+    const state = { calls: 0, classes: new Set(), listener: null };
+    try {
+      // probe form (a function, not {onEnter}): Frida does not replace the return address, so calls made from a
+      // hooked function (including tail calls) still see their real caller; the caller is read from the stack top
+      state.listener = Interceptor.attach(address, function () {
+          if (state.calls >= MAX_SAMPLES) return;
+          state.calls++;
+          const c = callerClass(this.context.sp.readPointer());
+          if (!state.classes.has(c)) {
+            state.classes.add(c);
+            send({ t: 'call', dll: dll, names: names, caller: c });
           }
-        });
-        nHooks++;
-      } catch (e) {
-        nFailed++;
-      }
+          if (state.calls === MAX_SAMPLES && state.listener !== null) {
+            const l = state.listener; state.listener = null;
+            setTimeout(() => { try { l.detach(); } catch (e) {} }, 0);
+          }
+      });
+      nHooks++;
+    } catch (e) {
+      nFailed++;
     }
-  } finally {
-    Interceptor.endTransaction();
   }
 }
 
@@ -95,5 +123,5 @@ if (typeof Process.attachModuleObserver === 'function') {
   const ldr = Process.getModuleByName('ntdll.dll').getExportByName('LdrLoadDll');
   Interceptor.attach(ldr, { onLeave() { setTimeout(() => { modmap.update(); scan(); }, 0); } });
 }
-send({ t: 'ready', hooks: nHooks, failed: nFailed, modules: hooked.size });
+send({ t: 'ready', hooks: nHooks, failed: nFailed, not_instrumented: nInfra, modules: hooked.size });
 setInterval(() => send({ t: 'stats', hooks: nHooks, failed: nFailed }), 30000);
