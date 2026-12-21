@@ -22,7 +22,7 @@
     "repo": "magiblot/tvision",
     "ref": "",
     "kind": "gtest-exe",
-    "build": "vcpkg install gtest:x64-windows && cmake -S . -B build -A x64 -DTV_BUILD_TESTS=ON \"-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /GR /utf-8\" -DCMAKE_TOOLCHAIN_FILE=\"%VCPKG_INSTALLATION_ROOT%\\scripts\\buildsystems\\vcpkg.cmake\" && cmake --build build --config Release --parallel",
+    "build": "vcpkg install gtest:x64-windows && cmake -S . -B build -A x64 -DTV_BUILD_TESTS=ON \"-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /GR /utf-8\" -DCMAKE_TOOLCHAIN_FILE=\"%VCPKG_INSTALLATION_ROOT%\\scripts\\buildsystems\\vcpkg.cmake\" && cmake --build build --config Release --parallel --target tvision-test",
     "test": "",
     "test_exe": "tvision-test.exe"
   },
