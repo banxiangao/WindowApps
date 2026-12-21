@@ -1,0 +1,27 @@
+# Builds or tests the target in .\target. Commands come from the environment (BUILD_CMD / TEST_CMD, set per target in
+# targets.json); if they are empty, defaults for the target's KIND are used (dotnet, cmake).
+# The test command runs from a batch file named dlltrace_root.cmd: its process is the root of the traced process tree.
+param([Parameter(Mandatory)][ValidateSet('build', 'test')] [string] $Phase)
+$ErrorActionPreference = 'Stop'
+$out = $env:OUT
+New-Item -ItemType Directory -Force "$out\testresults" | Out-Null
+$cmd = if ($Phase -eq 'build') { $env:BUILD_CMD } else { $env:TEST_CMD }
+if (-not $cmd) {
+    $defaults = @{
+        'dotnet:build' = 'dotnet build -c Release'
+        'dotnet:test'  = "dotnet test --no-build -c Release --logger trx --results-directory `"$out\testresults`""
+        'cmake:build'  = 'cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build --config Release --parallel'
+        'cmake:test'   = "ctest --test-dir build -C Release --output-on-failure --output-junit `"$out\testresults\ctest.xml`""
+    }
+    $cmd = $defaults["$($env:KIND):$Phase"]
+    if (-not $cmd) { throw "no $Phase command for kind '$($env:KIND)'" }
+}
+$name = if ($Phase -eq 'test') { 'dlltrace_root.cmd' } else { 'dlltrace_build.cmd' }
+$bat = Join-Path $env:RUNNER_TEMP $name
+Set-Content -Path $bat -Encoding ascii -Value "@echo off`r`ncd /d `"$env:GITHUB_WORKSPACE\target`"`r`n$cmd`r`n"
+Write-Host "== $Phase command: $cmd"
+& cmd.exe /d /c $bat 2>&1 | Tee-Object -FilePath "$out\$Phase.log"
+$code = $LASTEXITCODE
+Set-Content -Path "$out\$Phase.exitcode" -Value $code
+Write-Host "== $Phase exit code $code"
+exit $code

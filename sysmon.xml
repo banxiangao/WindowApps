@@ -1,0 +1,14 @@
+<!-- Sysmon configuration: log every process creation (1), process end (5) and image load (7); nothing else. -->
+<Sysmon schemaversion="4.50">
+  <EventFiltering>
+    <RuleGroup name="all" groupRelation="or">
+      <ProcessCreate onmatch="exclude" />
+    </RuleGroup>
+    <RuleGroup name="all" groupRelation="or">
+      <ProcessTerminate onmatch="exclude" />
+    </RuleGroup>
+    <RuleGroup name="all" groupRelation="or">
+      <ImageLoad onmatch="exclude" />
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

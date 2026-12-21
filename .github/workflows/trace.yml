@@ -1,0 +1,84 @@
+# Builds each target repository on a Windows runner, then runs its tests while Sysmon records process creation and
+# image (DLL) loads. Only the processes started by the test command (and their descendants) are kept in the summary.
+# Started by hand (workflow_dispatch); the targets are listed in a JSON file in this repository.
+name: trace-dll-loads
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: JSON file with the list of targets
+        default: targets.json
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: echo "matrix=$(jq -c . "$TARGETS")" >> "$GITHUB_OUTPUT"
+
+  trace:
+    needs: setup
+    name: ${{ matrix.target.repo }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        target: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    env:
+      TARGET_REPO: ${{ matrix.target.repo }}
+      KIND: ${{ matrix.target.kind }}
+      BUILD_CMD: ${{ matrix.target.build }}
+      TEST_CMD: ${{ matrix.target.test }}
+      OUT: ${{ github.workspace }}\out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.target.repo }}
+          ref: ${{ matrix.target.ref }}
+          path: target
+          submodules: recursive
+          fetch-depth: 1
+      - name: .NET SDK from the target's global.json
+        if: hashFiles('target/global.json') != ''
+        continue-on-error: true
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: target/global.json
+      - name: Build (not traced)
+        shell: pwsh
+        run: harness/scripts/run_target.ps1 -Phase build
+      - name: Start Sysmon
+        shell: pwsh
+        run: harness/scripts/sysmon.ps1 -Action start
+      - name: Test (traced)
+        continue-on-error: true
+        shell: pwsh
+        run: harness/scripts/run_target.ps1 -Phase test
+      - name: Export Sysmon events
+        if: always()
+        shell: pwsh
+        run: harness/scripts/sysmon.ps1 -Action export
+      - name: Summarize DLL loads of the test processes
+        if: always()
+        run: python harness/scripts/summarize.py "$env:OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-${{ matrix.target.id }}
+          path: |
+            out/summary.json
+            out/dll_loads.csv
+            out/processes.csv
+            out/testresults/
+            out/*.log
+          if-no-files-found: warn

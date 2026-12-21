@@ -1,0 +1,12 @@
+[
+  {"id": "flow-launcher", "repo": "Flow-Launcher/Flow.Launcher", "ref": "", "kind": "dotnet", "build": "", "test": ""},
+  {"id": "materialdesign", "repo": "MaterialDesignInXAML/MaterialDesignInXamlToolkit", "ref": "", "kind": "dotnet", "build": "", "test": ""},
+  {"id": "pkhex", "repo": "kwsch/PKHeX", "ref": "", "kind": "dotnet",
+   "build": "dotnet build PKHeX.slnx -c Release",
+   "test": "dotnet test PKHeX.slnx --no-build -c Release --logger trx --results-directory \"%OUT%\\testresults\""},
+  {"id": "usbipd-win", "repo": "dorssel/usbipd-win", "ref": "", "kind": "dotnet", "build": "", "test": ""},
+  {"id": "text-grab", "repo": "TheJoeFin/Text-Grab", "ref": "", "kind": "dotnet", "build": "", "test": ""},
+  {"id": "wxwidgets", "repo": "wxWidgets/wxWidgets", "ref": "", "kind": "cmake",
+   "build": "cmake -S . -B build -DwxBUILD_TESTS=CONSOLE_ONLY && cmake --build build --config Release --parallel",
+   "test": ""}
+]
