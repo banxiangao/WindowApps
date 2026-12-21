@@ -69,6 +69,19 @@ def test_counts():
                 v = re.search(fr'\b{k}="(\d+)"', m.group(0))
                 if v:
                     res['junit_' + k] = res.get('junit_' + k, 0) + int(v.group(1))
+    log = os.path.join(out, 'test.log')
+    if os.path.exists(log):
+        t = re.sub(r'\x1b\[[0-9;]*m', '', open(log, encoding='utf-8', errors='replace').read())
+        # VSTest: "Passed!  - Failed: 6, Passed: 548, Skipped: 0, Total: 554"  (one line per test assembly)
+        for m in re.finditer(r'Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Total:\s*(\d+)', t):
+            for k, v in zip(('failed', 'passed', 'skipped', 'total'), m.groups()):
+                res['log_' + k] = res.get('log_' + k, 0) + int(v)
+        # Microsoft.Testing.Platform run summary: "total: N" / "failed: N" / "succeeded: N" / "skipped: N"
+        if 'log_total' not in res:
+            for k, key in (('total', 'total'), ('failed', 'failed'), ('passed', 'succeeded'), ('skipped', 'skipped')):
+                vals = re.findall(fr'^\s*{key}:\s*(\d+)\s*$', t, re.M)
+                if vals:
+                    res['log_' + k] = sum(int(v) for v in vals)
     return res
 
 

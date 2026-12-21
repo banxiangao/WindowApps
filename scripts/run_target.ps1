@@ -13,6 +13,11 @@ if (-not $cmd) {
         'cmake:build'  = 'cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build --config Release --parallel'
         'cmake:test'   = "ctest --test-dir build -C Release --output-on-failure --output-junit `"$out\testresults\ctest.xml`""
     }
+    $gj = "$env:GITHUB_WORKSPACE\target\global.json"
+    if ((Test-Path $gj) -and ((Get-Content $gj -Raw) -match 'Microsoft\.Testing\.Platform')) {
+        # Microsoft.Testing.Platform mode rejects VSTest's --logger; the results are read from test.log instead
+        $defaults['dotnet:test'] = 'dotnet test --no-build -c Release'
+    }
     $cmd = $defaults["$($env:KIND):$Phase"]
     if (-not $cmd) { throw "no $Phase command for kind '$($env:KIND)'" }
 }
