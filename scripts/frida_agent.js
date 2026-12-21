@@ -84,6 +84,10 @@ function hookModule(m) {
   for (const e of exps) {
     if (e.type !== 'function' || SKIP.has(dll + '!' + e.name) || SKIP_ANY_DLL.has(e.name)) continue;
     if (INFRA.has(e.name) || e.name.startsWith('Interlocked')) { nInfra++; continue; }
+    // forwarded exports are resolved by Frida to the target DLL's function: count that function under its own DLL only
+    if (e.address.compare(m.base) < 0 || e.address.compare(m.base.add(m.size)) >= 0) continue;
+    // labels inside a function, exported for the kernel's fault handling (not functions; hooking them patches mid-code)
+    if (e.name.startsWith('ExpInterlocked') || e.name.startsWith('RtlpInterlocked')) continue;
     const k = e.address.toString();
     if (!byAddr.has(k)) byAddr.set(k, { address: e.address, names: [] });
     byAddr.get(k).names.push(e.name);
