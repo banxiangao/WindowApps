@@ -6,11 +6,12 @@ usage: python frida_trace.py OUT_JSON -- command [args...]
 OUT_JSON: {pid: {"path", "argv", "parent", "hooked", "ready", "functions": {"dll!name": [caller classes]}}}
 The exit code of the command is not available through Frida; the batch file writes it itself.
 """
-import json, ntpath, os, queue, sys, threading, time
+import json, ntpath, os, queue, shutil, sys, threading, time
 import frida
 
 out_json = sys.argv[1]
 cmd = sys.argv[sys.argv.index('--') + 1:]
+cmd[0] = shutil.which(cmd[0]) or cmd[0]          # Frida does not search PATH
 agent = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'frida_agent.js'), encoding='utf-8').read()
 ws = os.environ.get('GITHUB_WORKSPACE', '').lower()
 TOOLS = {'cmd.exe', 'conhost.exe', 'ctest.exe', 'tar.exe', 'msbuild.exe', 'vbcscompiler.exe', 'git.exe', 'cmake.exe',

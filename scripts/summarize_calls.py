@@ -17,6 +17,10 @@ from collections import defaultdict
 import pefile
 
 out, logdir = sys.argv[1], sys.argv[2]
+if logdir.lower().endswith('.json') and not os.path.exists(logdir):
+    json.dump({'error': f'no Frida output ({logdir})'}, open(os.path.join(out, 'summary_calls.json'), 'w'))
+    print('no Frida output')
+    sys.exit(0)
 os.makedirs(os.path.join(out, 'drcov_sample'), exist_ok=True)
 for f in sorted(glob.glob(os.path.join(logdir, 'drcov.*.log')), key=os.path.getsize)[:2]:
     shutil.copy(f, os.path.join(out, 'drcov_sample'))       # raw logs for checking the parser
