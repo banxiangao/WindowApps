@@ -13,6 +13,10 @@ on:
         default: dlls
         type: choice
         options: [dlls, calls, frida]
+      bundle:
+        description: "also upload the built tests (for running them under Wine)"
+        type: boolean
+        default: false
 
 jobs:
   setup:
@@ -98,6 +102,18 @@ jobs:
       - name: Summarize the functions called (frida mode)
         if: always() && inputs.mode == 'frida'
         run: python harness/scripts/summarize_calls.py "$env:OUT" "$env:OUT\frida_calls.json"
+      - name: Pack the built tests (bundle)
+        if: always() && inputs.bundle
+        continue-on-error: true
+        shell: pwsh
+        run: harness/scripts/pack_tests.ps1
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.bundle
+        with:
+          name: bundle-${{ matrix.target.id }}
+          path: out/bundle/tests.zip
+          retention-days: 14
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
