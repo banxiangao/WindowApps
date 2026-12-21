@@ -10,10 +10,18 @@ $b = "$env:OUT\bundle"
 $stage = "$env:RUNNER_TEMP\bundle"
 New-Item -ItemType Directory -Force $b, $stage | Out-Null
 Set-Location $t
-if ($env:KIND -eq 'cmake') {
-    ctest --test-dir build -C Release --show-only=json-v1 | Set-Content -Encoding utf8 "$stage\ctest_tests.json"
+$bd = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { 'build' }
+if ($env:KIND -eq 'gtest-exe') {
+    # the gtest program and everything next to it (DLLs, data); gtest_exe.txt: its path relative to the target
+    $exe = Get-ChildItem -Path $t -Recurse -File -Filter $env:TEST_EXE | Select-Object -First 1
+    $dir = $exe.DirectoryName.Substring($t.Length + 1)
+    New-Item -ItemType Directory -Force "$stage\$dir" | Out-Null
+    Copy-Item -Recurse "$t\$dir\*" "$stage\$dir" -Exclude '*.obj', '*.pdb', '*.ilk', '*.lib', '*.exp', '*.iobj', '*.ipdb'
+    Set-Content -Encoding utf8 "$stage\gtest_exe.txt" -Value $exe.FullName.Substring($t.Length + 1)
+} elseif ($env:KIND -eq 'cmake') {
+    ctest --test-dir $bd -C Release --show-only=json-v1 | Set-Content -Encoding utf8 "$stage\ctest_tests.json"
     $skip = @('.obj', '.pdb', '.ilk', '.lib', '.exp', '.iobj', '.ipdb', '.tlog', '.pch', '.idb')
-    Get-ChildItem -Recurse -File build | Where-Object { $skip -notcontains $_.Extension.ToLower() } | ForEach-Object {
+    Get-ChildItem -Recurse -File $bd | Where-Object { $skip -notcontains $_.Extension.ToLower() } | ForEach-Object {
         $rel = $_.FullName.Substring($t.Length + 1)
         New-Item -ItemType Directory -Force (Split-Path "$stage\$rel") | Out-Null
         Copy-Item $_.FullName "$stage\$rel"

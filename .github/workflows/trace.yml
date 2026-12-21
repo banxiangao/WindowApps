@@ -34,7 +34,7 @@ jobs:
     needs: setup
     name: ${{ matrix.target.repo }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -45,6 +45,9 @@ jobs:
       KIND: ${{ matrix.target.kind }}
       BUILD_CMD: ${{ matrix.target.build }}
       TEST_CMD: ${{ matrix.target.test }}
+      FRIDA_TEST_CMD: ${{ matrix.target.frida_test }}
+      BUILD_DIR: ${{ matrix.target.build_dir || 'build' }}
+      TEST_EXE: ${{ matrix.target.test_exe }}
       OUT: ${{ github.workspace }}\out
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +66,8 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: target/global.json
+      - name: MSBuild on PATH
+        uses: microsoft/setup-msbuild@v2
       - name: Build (not traced)
         shell: pwsh
         run: harness/scripts/run_target.ps1 -Phase build

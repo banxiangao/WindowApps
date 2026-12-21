@@ -6,12 +6,19 @@ $ErrorActionPreference = 'Stop'
 $out = $env:OUT
 New-Item -ItemType Directory -Force "$out\testresults" | Out-Null
 $cmd = if ($Phase -eq 'build') { $env:BUILD_CMD } else { $env:TEST_CMD }
+if ($Phase -eq 'test' -and $env:FRIDA -eq '1' -and $env:FRIDA_TEST_CMD) { $cmd = $env:FRIDA_TEST_CMD }   # e.g. all tests in one process
+$bd = if ($env:BUILD_DIR) { $env:BUILD_DIR } else { 'build' }
+# gtest-exe: TEST_EXE is the file name of the single gtest program, searched in the whole target directory
+function Resolve-TestExe { (Get-ChildItem -Path "$env:GITHUB_WORKSPACE\target" -Recurse -File -Filter $env:TEST_EXE | Select-Object -First 1).FullName }
 if (-not $cmd) {
     $defaults = @{
         'dotnet:build' = 'dotnet build -c Release'
         'dotnet:test'  = "dotnet test --no-build -c Release --logger trx --results-directory `"$out\testresults`""
-        'cmake:build'  = 'cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build --config Release --parallel'
-        'cmake:test'   = "ctest --test-dir build -C Release --output-on-failure --output-junit `"$out\testresults\ctest.xml`""
+        'cmake:build'  = "cmake -S . -B $bd -DBUILD_TESTING=ON && cmake --build $bd --config Release --parallel"
+        'cmake:test'   = "ctest --test-dir $bd -C Release --output-on-failure --output-junit `"$out\testresults\ctest.xml`""
+    }
+    if ($env:KIND -eq 'gtest-exe' -and $Phase -eq 'test') {
+        $defaults['gtest-exe:test'] = "`"$(Resolve-TestExe)`" --gtest_output=xml:`"$out\testresults\gtest.xml`""
     }
     $gj = "$env:GITHUB_WORKSPACE\target\global.json"
     if ((Test-Path $gj) -and ((Get-Content $gj -Raw) -match 'Microsoft\.Testing\.Platform')) {

@@ -1,0 +1,15 @@
+[
+  {"id": "wxwidgets", "repo": "wxWidgets/wxWidgets", "ref": "", "kind": "cmake",
+   "build": "cmake -S . -B build -DwxBUILD_TESTS=CONSOLE_ONLY && cmake --build build --config Release --parallel",
+   "test": "",
+   "frida_test": "cd build\\lib\\vc_x64_dll && test_base.exe"},
+  {"id": "explorerplusplus", "repo": "derceg/explorerplusplus", "ref": "", "kind": "gtest-exe",
+   "build": "Explorer++\\ThirdParty\\vcpkg\\bootstrap-vcpkg.bat -disableMetrics && msbuild Explorer++\\Explorer++.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal",
+   "test": "", "test_exe": "TestExplorer++.exe"},
+  {"id": "tvision", "repo": "magiblot/tvision", "ref": "", "kind": "gtest-exe",
+   "build": "vcpkg install gtest:x64-windows && cmake -S . -B build -A x64 -DTV_BUILD_TESTS=ON -DCMAKE_TOOLCHAIN_FILE=\"%VCPKG_INSTALLATION_ROOT%\\scripts\\buildsystems\\vcpkg.cmake\" && cmake --build build --config Release --parallel",
+   "test": "", "test_exe": "tvision-test.exe"},
+  {"id": "msime-windows", "repo": "metasequoiaime/msime-windows", "ref": "", "kind": "cmake", "build_dir": "windows\\build",
+   "build": "cmake -S windows -B windows\\build -A x64 -DVCPKG_TARGET_TRIPLET=x64-windows-static -DBUILD_TESTING=ON -DCMAKE_TOOLCHAIN_FILE=\"%VCPKG_INSTALLATION_ROOT%\\scripts\\buildsystems\\vcpkg.cmake\" && cmake --build windows\\build --config Release --parallel",
+   "test": ""}
+]
