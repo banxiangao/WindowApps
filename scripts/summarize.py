@@ -98,7 +98,8 @@ else:
     for eid, d in events():
         if eid == 1:
             procs[d.get('ProcessGuid')] = {'guid': d.get('ProcessGuid'), 'parent': d.get('ParentProcessGuid'),
-                                          'image': d.get('Image', ''), 'cmdline': d.get('CommandLine', '')}
+                                          'pid': d.get('ProcessId', ''), 'image': d.get('Image', ''),
+                                          'cmdline': d.get('CommandLine', '')}
         elif eid == 7:
             loads[d.get('ProcessGuid')].append(d)
     roots = [g for g, p in procs.items() if 'dlltrace_root.cmd' in p['cmdline'].lower()
@@ -148,10 +149,10 @@ else:
         todo.extend((c, r) for c in children[g])
     with open(os.path.join(out, 'processes.csv'), 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
-        w.writerow(['guid', 'parent', 'role', 'image', 'cmdline'])
+        w.writerow(['guid', 'parent', 'pid', 'role', 'image', 'cmdline'])
         for g in sorted(tree):
             p = procs[g]
-            w.writerow([g, p['parent'], role.get(g, ''), p['image'], p['cmdline'][:2000]])
+            w.writerow([g, p['parent'], p['pid'], role.get(g, ''), p['image'], p['cmdline'][:2000]])
     rows = {}
     sysdll_test, sysdll_tool = defaultdict(set), defaultdict(set)
     for g in tree:

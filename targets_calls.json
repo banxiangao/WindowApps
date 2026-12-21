@@ -1,0 +1,8 @@
+[
+  {"id": "pkhex", "repo": "kwsch/PKHeX", "ref": "", "kind": "dotnet",
+   "build": "dotnet build PKHeX.slnx -c Release",
+   "test": "dotnet test PKHeX.slnx --no-build -c Release --logger trx --results-directory \"%OUT%\\testresults\""},
+  {"id": "wxwidgets", "repo": "wxWidgets/wxWidgets", "ref": "", "kind": "cmake",
+   "build": "cmake -S . -B build -DwxBUILD_TESTS=CONSOLE_ONLY && cmake --build build --config Release --parallel",
+   "test": ""}
+]
