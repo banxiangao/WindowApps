@@ -1,5 +1,6 @@
-"""Maps drcov basic-block logs to exported functions of Windows system DLLs.
+"""Exported functions of Windows system DLLs called by the test processes, from drcov logs or from Frida.
 
+drcov (mode calls):
 An exported function counts as called in a process when a basic block starts at its entry address (its RVA). Each
 drcov log is one process; its role (test / test-child / tool) comes from processes.csv (Sysmon) by process id.
 Forwarded exports have no code of their own; calls through them show up at the DLL that implements them (e.g. most of
@@ -7,7 +8,9 @@ kernel32's file functions as kernelbase.dll!CreateFileW).
 Writes into OUT:
   functions.csv       role, process image, DLL, function, number of processes of that role and image that called it
   summary_calls.json  per DLL the number of called functions, and every DLL!function with the number of test processes
-usage: python summarize_calls.py OUT DRCOV_LOG_DIR   (needs pefile)
+Frida (mode frida, frida_calls.json of frida_trace.py): the functions each hooked process called, with the classes
+of callers seen in the first calls (system, module, nomodule); callers outside Windows = module or nomodule.
+usage: python summarize_calls.py OUT DRCOV_LOG_DIR|FRIDA_JSON   (drcov: needs pefile)
 """
 import csv, glob, json, ntpath, os, re, shutil, sys
 from collections import defaultdict
@@ -22,7 +25,7 @@ pid_role = defaultdict(list)                      # pid -> [(image name, role)]
 pc = os.path.join(out, 'processes.csv')
 if os.path.exists(pc):
     for r in csv.DictReader(open(pc, encoding='utf-8')):
-        pid_role[r['pid']].append((ntpath.basename(r['image']).lower(), r['role']))
+        pid_role[str(int(r['pid'] or -1))].append((ntpath.basename(r['image']).lower(), r['role']))
 
 
 def role_of(pid, image):
@@ -86,42 +89,62 @@ def parse_log(f):
     return by_path.items()
 
 
-rows = defaultdict(int)                            # (role, process image, dll, function) -> processes
+def records():
+    """yields (pid, process image, {dll!function: set of caller classes}); caller classes only from Frida."""
+    if logdir.lower().endswith('.json'):                       # Frida: frida_calls.json of frida_trace.py
+        for pid, p in json.load(open(logdir, encoding='utf-8')).items():
+            if p.get('hooked'):
+                yield str(int(pid)), ntpath.basename(p.get('path') or '').lower(), \
+                    {k: set(v) for k, v in p.get('functions', {}).items()}
+        return
+    for f in sorted(glob.glob(os.path.join(logdir, 'drcov.*.log'))):
+        m = re.match(r'drcov\.(.+)\.(\d+)\.\d+\.proc\.log$', os.path.basename(f))
+        if not m:
+            continue
+        funcs = {}
+        for path, offs in parse_log(f):
+            dll = ntpath.basename(path).lower()
+            if not path.lower().startswith('c:\\windows\\') or not dll.endswith('.dll'):
+                continue                               # Windows system DLLs only
+            ex = exports(path)
+            for rva in offs & ex.keys():
+                for name in ex[rva]:
+                    funcs[f'{dll}!{name}'] = set()
+        yield str(int(m.group(2))), m.group(1).lower(), funcs   # drcov pads the pid with zeros
+
+
+rows = defaultdict(int)                            # (role, process image, dll, function, callers) -> processes
 test_funcs = defaultdict(int)                      # dll!function -> test processes
+test_callers = defaultdict(set)                    # dll!function -> caller classes seen in test processes
 n_logs, roles = 0, defaultdict(int)
-for f in sorted(glob.glob(os.path.join(logdir, 'drcov.*.log'))):
-    m = re.match(r'drcov\.(.+)\.(\d+)\.\d+\.proc\.log$', os.path.basename(f))
-    if not m:
-        continue
-    image, pid = m.group(1).lower(), m.group(2)
+for pid, image, funcs in records():
     r = role_of(pid, image)
     n_logs += 1
     roles[r] += 1
-    for path, offs in parse_log(f):
-        if not path.lower().startswith('c:\\windows\\'):
-            continue                               # Windows system DLLs only
-        dll = ntpath.basename(path).lower()
-        if not dll.endswith('.dll'):
-            continue
-        ex = exports(path)
-        for rva in offs & ex.keys():
-            for name in ex[rva]:
-                rows[(r, image, dll, name)] += 1
-                if r in ('test', 'test-child'):
-                    test_funcs[f'{dll}!{name}'] += 1
+    for k, callers in funcs.items():
+        dll, name = k.split('!', 1)
+        rows[(r, image, dll, name, '+'.join(sorted(callers)))] += 1
+        if r in ('test', 'test-child'):
+            test_funcs[k] += 1
+            test_callers[k] |= callers
 
 with open(os.path.join(out, 'functions.csv'), 'w', newline='', encoding='utf-8') as fh:
     w = csv.writer(fh)
-    w.writerow(['role', 'process_image', 'dll', 'function', 'n_processes'])
+    w.writerow(['role', 'process_image', 'dll', 'function', 'callers', 'n_processes'])
     for k in sorted(rows):
         w.writerow(list(k) + [rows[k]])
 per_dll = defaultdict(int)
 for k in test_funcs:
     per_dll[k.split('!')[0]] += 1
-summary = {'n_drcov_logs': n_logs, 'logs_by_role': dict(roles),
+# called from outside Windows: some sampled call came from a non-system module or from code outside any module (JIT)
+direct = sorted(k for k, c in test_callers.items() if c - {'system'})
+summary = {'source': 'frida' if logdir.lower().endswith('.json') else 'drcov',
+           'n_processes': n_logs, 'processes_by_role': dict(roles),
            'n_functions_called_by_tests': len(test_funcs),
+           'n_functions_called_from_outside_windows': len(direct) if test_callers and any(test_callers.values()) else None,
            'functions_per_dll': dict(sorted(per_dll.items(), key=lambda x: -x[1])),
-           'functions': dict(sorted(test_funcs.items()))}
+           'functions': dict(sorted(test_funcs.items())),
+           'callers': {k: sorted(v) for k, v in sorted(test_callers.items()) if v}}
 with open(os.path.join(out, 'summary_calls.json'), 'w', encoding='utf-8') as fh:
     json.dump(summary, fh, indent=1)
-print(json.dumps({k: v for k, v in summary.items() if k != 'functions'}, indent=1)[:3000])
+print(json.dumps({k: v for k, v in summary.items() if k not in ('functions', 'callers')}, indent=1)[:3000])

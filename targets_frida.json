@@ -1,0 +1,9 @@
+[
+  {"id": "pkhex", "repo": "kwsch/PKHeX", "ref": "", "kind": "dotnet",
+   "build": "dotnet build PKHeX.slnx -c Release",
+   "test": "dotnet test PKHeX.slnx --no-build -c Release --logger trx --results-directory \"%OUT%\\testresults\""},
+  {"id": "flow-launcher", "repo": "Flow-Launcher/Flow.Launcher", "ref": "", "kind": "dotnet", "build": "", "test": ""},
+  {"id": "text-grab", "repo": "TheJoeFin/Text-Grab", "ref": "", "kind": "dotnet",
+   "build": "dotnet build Tests.Core/Tests.Core.csproj -c Release && dotnet build Tests.Core.Windows/Tests.Core.Windows.csproj -c Release -r win-x64 && dotnet build Tests/Tests.csproj -c Release -r win-x64",
+   "test": "dotnet test --project Tests.Core/Tests.Core.csproj -c Release --no-build & dotnet test --project Tests.Core.Windows/Tests.Core.Windows.csproj -c Release -r win-x64 --no-build & dotnet test --project Tests/Tests.csproj -c Release -r win-x64 --no-build"}
+]

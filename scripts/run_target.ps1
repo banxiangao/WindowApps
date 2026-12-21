@@ -25,7 +25,11 @@ $name = if ($Phase -eq 'test') { 'dlltrace_root.cmd' } else { 'dlltrace_build.cm
 $bat = Join-Path $env:RUNNER_TEMP $name
 Set-Content -Path $bat -Encoding ascii -Value "@echo off`r`ncd /d `"$env:GITHUB_WORKSPACE\target`"`r`n$cmd`r`n"
 Write-Host "== $Phase command: $cmd"
-if ($Phase -eq 'test' -and $env:DR_HOME) {
+if ($Phase -eq 'test' -and $env:FRIDA -eq '1') {
+    # frida mode: the batch file records the exit code of the test command itself (Frida does not report it)
+    Add-Content -Path $bat -Encoding ascii -Value "echo %ERRORLEVEL% > `"$out\test.exitcode.inner`"`r`n"
+    & python "$PSScriptRoot\frida_trace.py" "$out\frida_calls.json" -- cmd.exe /d /c $bat 2>&1 | Tee-Object -FilePath "$out\$Phase.log"
+} elseif ($Phase -eq 'test' -and $env:DR_HOME) {
     # calls mode: run the test command under DynamoRIO's drcov (child processes followed), one text log per process
     $drlogs = Join-Path $env:RUNNER_TEMP 'drcov'
     New-Item -ItemType Directory -Force $drlogs | Out-Null
@@ -34,6 +38,7 @@ if ($Phase -eq 'test' -and $env:DR_HOME) {
     & cmd.exe /d /c $bat 2>&1 | Tee-Object -FilePath "$out\$Phase.log"
 }
 $code = $LASTEXITCODE
+if (Test-Path "$out\test.exitcode.inner") { $code = [int]((Get-Content "$out\test.exitcode.inner" -Raw).Trim()) }
 Set-Content -Path "$out\$Phase.exitcode" -Value $code
 Write-Host "== $Phase exit code $code"
 exit $code

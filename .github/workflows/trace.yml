@@ -9,10 +9,10 @@ on:
         description: JSON file with the list of targets
         default: targets.json
       mode:
-        description: "dlls: Sysmon image loads only; calls: also exported functions executed (DynamoRIO drcov)"
+        description: "dlls: Sysmon image loads only; calls: also exported functions executed (DynamoRIO drcov, native code only); frida: exported functions called, with caller class (Frida hooks)"
         default: dlls
         type: choice
-        options: [dlls, calls]
+        options: [dlls, calls, frida]
 
 jobs:
   setup:
@@ -72,6 +72,12 @@ jobs:
           $home_ = (Get-ChildItem "$env:RUNNER_TEMP\dr" -Directory)[0].FullName
           "DR_HOME=$home_" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           pip install --quiet pefile
+      - name: Install Frida (frida mode)
+        if: inputs.mode == 'frida'
+        shell: pwsh
+        run: |
+          pip install --quiet frida==17.32.1 pefile
+          "FRIDA=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Start Sysmon
         shell: pwsh
         run: harness/scripts/sysmon.ps1 -Action start
@@ -89,6 +95,9 @@ jobs:
       - name: Map executed blocks to exported functions (calls mode)
         if: always() && inputs.mode == 'calls'
         run: python harness/scripts/summarize_calls.py "$env:OUT" "$env:RUNNER_TEMP\drcov"
+      - name: Summarize the functions called (frida mode)
+        if: always() && inputs.mode == 'frida'
+        run: python harness/scripts/summarize_calls.py "$env:OUT" "$env:OUT\frida_calls.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,6 +108,7 @@ jobs:
             out/processes.csv
             out/functions.csv
             out/summary_calls.json
+            out/frida_calls.json
             out/drcov_sample/
             out/testresults/
             out/*.log
