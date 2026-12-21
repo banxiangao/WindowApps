@@ -24,7 +24,8 @@ sessions = {}
 
 
 def is_test(path, argv):
-    img, p = ntpath.basename(path or '').lower(), (path or '').lower()
+    p = (path or '').replace('/', '\\').lower()          # ctest starts programs with forward slashes
+    img = ntpath.basename(p)
     a = ' '.join(argv or []).lower()
     if img in TOOLS:
         return False

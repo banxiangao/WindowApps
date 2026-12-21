@@ -120,7 +120,8 @@ else:
     TOOLS = {'cmd.exe', 'conhost.exe', 'ctest.exe', 'tar.exe', 'msbuild.exe', 'vbcscompiler.exe', 'git.exe', 'cmake.exe'}
 
     def own_role(p):
-        img, cmd, path = ntpath.basename(p['image']).lower(), p['cmdline'].lower(), p['image'].lower()
+        path = p['image'].replace('/', '\\').lower()
+        img, cmd = ntpath.basename(path), p['cmdline'].lower()
         if img in TOOLS:
             return 'tool'
         if img.startswith('testhost'):
