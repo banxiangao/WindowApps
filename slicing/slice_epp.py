@@ -111,13 +111,13 @@ NOSRC = {s for s in DB if os.path.basename(s).lower() == 'clangcllibs.cpp'}
 LIBS += sorted({m for s in NOSRC for m in re.findall(r'#pragma comment\(lib,\s*"([^"]+)"', open(s, encoding='utf-8', errors='replace').read())})
 RES = glob.glob(f'{SLN}\\TestExplorer++\\{CFG}\\*.res')
 MANIFESTS = [f'{SLN}\\TestExplorer++\\{m}' for m in ('common-controls.manifest', 'compatibility.manifest')]
-REF = next(iter(glob.glob(f'{SLN}\\**\\TestExplorer++.exe', recursive=True)))
+CWD = f'{SLN}\\TestExplorer++\\{CFG}'
+REF = f'{TMP}\\reference.exe'
 
 
 def profile_lib():
-    c = [p for r in ('C:\\Program Files\\Microsoft Visual Studio\\*\\*\\VC\\Tools\\Llvm\\x64\\lib\\clang\\*\\lib\\windows', 'C:\\Program Files\\LLVM\\lib\\clang\\*\\lib\\windows')
-         for p in glob.glob(r + '\\clang_rt.profile-x86_64.lib')]
-    return c[0]
+    """the coverage runtime of the compiler that is used (other versions on the machine write another file format)"""
+    return sh([CLANG, '-print-resource-dir']).stdout.strip() + '\\lib\\windows\\clang_rt.profile-x86_64.lib'
 
 
 # ---------------------------------------------------------------- tests: gtest macros
@@ -217,7 +217,7 @@ def run(exe, test, env=None, timeout=60):
     if os.path.exists(js):
         os.remove(js)
     try:
-        p = subprocess.run([exe, f'--gtest_filter={test}', f'--gtest_output=json:{js}'], cwd=os.path.dirname(REF), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        p = subprocess.run([exe, f'--gtest_filter={test}', f'--gtest_output=json:{js}'], cwd=CWD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=timeout, env={**os.environ, **(env or {})})
         c, t = p.returncode, p.stdout.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired:
@@ -263,9 +263,15 @@ def harness(workers):
             n = rel(s).replace('\\', '__') + '.obj'
             shutil.copy(DB[s]['obj'], f'{TMP}\\harness\\{n}')
             names[s] = f'{TMP}\\harness\\{n}'
+    r = link([DB[MAIN]['obj'], *names.values()], REF, '/nologo', True, COVLINK())
+    assert r.returncode == 0, r.stdout[-2000:]
     open(f'{TMP}\\cov.rsp', 'w').write('\n'.join(f'"{x}"' for x in names.values()))
     r = sh([LIB, '/nologo', f'/OUT:{TMP}\\cov.lib', f'@{TMP}\\cov.rsp'])
     assert r.returncode == 0, r.stdout[-2000:]
+
+
+def COVLINK():
+    return ['/LIBPATH:' + os.path.dirname(profile_lib()), profile_lib(), '/INCLUDE:__llvm_profile_runtime']
 
 
 def link(objs, exe, archive, res, extra=()):
@@ -329,7 +335,7 @@ def slice_test(name, outdir, workers):
     same = lambda r: r['ok'] and all(r[k] == ref[k] for k in ('exit', 'result', 'failed'))
     for v in ('plain', 'res', 'main'):
         exe, raw = f'{w}\\{v}.exe', f'{w}\\{v}.profraw'
-        r = link([DB[src]['obj'], DB[MAIN]['obj'] if v == 'main' else f'{TMP}\\harness\\gtest_main.obj'], exe, f'{TMP}\\cov.lib', v != 'plain', ['/LIBPATH:' + os.path.dirname(profile_lib()), profile_lib(), '/INCLUDE:__llvm_profile_runtime'])
+        r = link([DB[src]['obj'], DB[MAIN]['obj'] if v == 'main' else f'{TMP}\\harness\\gtest_main.obj'], exe, f'{TMP}\\cov.lib', v != 'plain', COVLINK())
         if r.returncode:
             rec.setdefault('harness_notes', {})[v] = 'link: ' + r.stdout[:300]
             continue
@@ -556,16 +562,16 @@ if __name__ == '__main__':
     lap = lambda what: print(f'{time.time() - t0:6.0f}s {what}', flush=True)
     print(CL, COV, NM, len(DB), 'files,', len(LIBS), 'libraries,', RES, REF, flush=True)
     print('flags', DB[MAIN]['flags'], 'link', LINKOPT, LIBPATH, LIBS[:60], flush=True)
+    build_pch()
+    lap('precompiled headers')
+    harness(workers)
+    lap('harness, reference program ' + profile_lib())
     r = run(REF, tests[0], {'LLVM_PROFILE_FILE': f'{TMP}\\ref0.profraw'})
     lap(f"reference run: {r['exit']} {r['result']}")
     load_map()
     lap(f'function map: {sum(map(len, FUN.values()))} functions in {len(FUN)} files')
     load_symbols(workers)
     lap(f'{len(DEF)} symbols')
-    build_pch()
-    lap('precompiled headers')
-    harness(workers)
-    lap('harness')
     with open(f'{outdir}\\results_{os.environ.get("SHARD", "0")}.jsonl', 'w') as fh:
         for t in tests:
             try:
