@@ -50,13 +50,16 @@ class Text:
         start = self.pos(f['start_line'], f['start_column'])
         if self.close[end] < start:
             return None
-        begin = 0
-        for i, (k, a, b) in enumerate(self.toks):
-            if a >= start:
-                break
+        i = bisect.bisect_left(self.toks, start, key=lambda t: t[1]) - 1
+        while i >= 0:
+            k, a, b = self.toks[i]
             t = self.s[a:b]
             if k == 'pp' or t in (';', '}', '{') or (t == ':' and i and self.s[self.toks[i - 1][1]:self.toks[i - 1][2]] in ('public', 'private', 'protected')):
-                begin = self.toks[i + 1][1] if i + 1 < len(self.toks) else b
+                break
+            i -= 1
+        begin = self.toks[i + 1][1] if i + 1 < len(self.toks) else start
+        if i < 0:
+            begin = self.toks[0][1]
         cm = re.search(r'(?:^[ \t]*//[^\n]*\n\s*)+\Z|/\*(?:(?!\*/).)*\*/\s*\Z', self.s[self.gap(begin):begin], re.S | re.M)
         return begin - (len(cm.group(0)) if cm else 0), self.close[end], end
 
