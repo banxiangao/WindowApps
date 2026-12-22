@@ -5,17 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       run_id: {description: "trace-dll-loads run with the bundles", default: "50907610057"}
+      targets: {description: "JSON list of {id, kind}", default: '[{"id": "wxwidgets", "kind": "ctest"}, {"id": "explorerplusplus", "kind": "gtest"}]'}
       limit: {description: "tests per shard (0 = all)", default: "0"}
 permissions: {contents: read, actions: read}
 jobs:
   record:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        target: [{id: wxwidgets, kind: ctest}, {id: explorerplusplus, kind: gtest}]
-        shard: [0, 1, 2, 3]
+        target: ${{ fromJSON(inputs.targets) }}
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         with: {path: harness}
@@ -30,7 +31,7 @@ jobs:
         run: |
           Expand-Archive bundle\tests.zip target
           pip install --quiet frida==17.32.1
-          python harness\pertest\record.py ${{ matrix.target.kind }} "$env:GITHUB_WORKSPACE\target" "$env:GITHUB_WORKSPACE\calls.jsonl" ${{ matrix.shard }}/4 ${{ inputs.limit }}
+          python harness\pertest\record.py ${{ matrix.target.kind }} "$env:GITHUB_WORKSPACE\target" "$env:GITHUB_WORKSPACE\calls.jsonl" ${{ matrix.shard }}/8 ${{ inputs.limit }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

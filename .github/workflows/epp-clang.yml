@@ -1,0 +1,49 @@
+# Builds Explorer++'s tests with clang-cl and source-based coverage and uploads the source tree, objects and dependencies,
+# the input of the slicer (slicing/slice_epp.py).
+name: epp-clang-build
+on:
+  workflow_dispatch:
+    inputs:
+      ref: {description: "Explorer++ commit", default: "f955bf46761085f3f5b1cf1c8c961ecc0b08f530"}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: derceg/explorerplusplus, ref: "${{ inputs.ref }}", path: target, submodules: recursive}
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: epp-vcpkg-${{ inputs.ref }}-${{ github.run_id }}
+          restore-keys: epp-vcpkg-${{ inputs.ref }}
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build
+        shell: cmd
+        working-directory: target
+        run: |
+          call Explorer++\ThirdParty\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang_rt.profile-x86_64.lib" "C:\Program Files\LLVM\clang_rt.profile-x86_64.lib"') do echo %%i
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang_rt.profile-x86_64.lib"') do set "PROF=%%~dpi"
+          set "CL=-fprofile-instr-generate -fcoverage-mapping /Gy /Z7"
+          set "LINK=/LIBPATH:"%PROF:~0,-1%""
+          echo LINK=%LINK%
+          msbuild Explorer++\Explorer++.sln /t:TestExplorer++ /p:Configuration=Release-Clang /p:Platform=x64 /p:WholeProgramOptimization=false /p:LinkTimeCodeGeneration=Default /m /v:minimal
+      - name: Run one test
+        shell: cmd
+        if: always()
+        run: |
+          dir /s /b target\TestExplorer++.exe
+          for /f "delims=" %%i in ('dir /s /b target\TestExplorer++.exe') do "%%i" --gtest_filter=VersionTest.*
+          dir /s /b target\*.command.1.tlog
+      - name: Pack
+        if: always()
+        shell: cmd
+        run: |
+          rmdir /s /q target\.git
+          rmdir /s /q target\Explorer++\ThirdParty\vcpkg
+          7z a -tzip -mx3 -mmt target.zip target > nul
+          dir target.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: epp-clang-tree, path: target.zip, compression-level: 0, retention-days: 14}
