@@ -1,0 +1,37 @@
+# Slices single Explorer++ tests (slicing/slice_epp.py) from the coverage build of epp-clang.yml.
+name: epp-slice
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {description: "run of epp-clang-build"}
+      tests: {description: "file with one test per line", default: "slicing/epp_sample.txt"}
+      shards: {description: "JSON list of shards", default: "[0]"}
+jobs:
+  slice:
+    runs-on: windows-latest
+    timeout-minutes: 340
+    permissions: {actions: read, contents: read}
+    strategy:
+      fail-fast: false
+      matrix: {shard: "${{ fromJSON(inputs.shards) }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: h}
+      - uses: actions/download-artifact@v4
+        with: {name: epp-clang-tree, path: tree, run-id: "${{ inputs.run_id }}", github-token: "${{ github.token }}"}
+      - name: Slice
+        shell: cmd
+        env: {SHARD: "${{ matrix.shard }}", SHARDS: "${{ strategy.job-total }}"}
+        run: |
+          7z x -y -o. tree\target.zip > nul
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
+          set "PATH=%PATH%;C:\Program Files\LLVM\bin"
+          python -c "import os;l=[x for x in open(r'h/${{ inputs.tests }}',encoding='utf-8') if x.strip()];open('tests.txt','w',encoding='utf-8').writelines(l[int(os.environ['SHARD'])::int(os.environ['SHARDS'])])"
+          python -u h\slicing\slice_epp.py target tests.txt out
+      - name: Pack
+        if: always()
+        shell: cmd
+        run: 7z a -tzip -mx5 out.zip out > nul
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "slices-epp-${{ matrix.shard }}", path: out.zip, compression-level: 0, retention-days: 30}

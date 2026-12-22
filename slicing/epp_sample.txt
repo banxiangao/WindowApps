@@ -1,0 +1,6 @@
+CommandLineSplitterTest.Empty
+FrequentLocationsRegistryStorageTest.Load
+MakeRTLDialogTemplate.Basic
+CustomDropHelperTest.CanPasteGdiBitmapInDirectory
+ListViewKeyPressTest.Delete
+BookmarkItemTest.AddRemoveChildren
