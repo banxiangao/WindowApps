@@ -1,0 +1,38 @@
+# Per-test record of the Windows functions called by wxWidgets' and Explorer++'s own code (pertest/record.py).
+# The test programs are not rebuilt: they come from the bundle-<id> artifacts of an earlier trace-dll-loads run.
+name: pertest-calls
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {description: "trace-dll-loads run with the bundles", default: "50907610057"}
+      limit: {description: "tests per shard (0 = all)", default: "0"}
+permissions: {contents: read, actions: read}
+jobs:
+  record:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [{id: wxwidgets, kind: ctest}, {id: explorerplusplus, kind: gtest}]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ matrix.target.id }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: bundle
+      - name: Record
+        shell: pwsh
+        run: |
+          Expand-Archive bundle\tests.zip target
+          pip install --quiet frida==17.32.1
+          python harness\pertest\record.py ${{ matrix.target.kind }} "$env:GITHUB_WORKSPACE\target" "$env:GITHUB_WORKSPACE\calls.jsonl" ${{ matrix.shard }}/4 ${{ inputs.limit }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: calls-${{ matrix.target.id }}-${{ matrix.shard }}
+          path: calls.jsonl
