@@ -181,6 +181,7 @@ def split_name(t):
 
 # ---------------------------------------------------------------- function records of the coverage build (once per job)
 FUN = {}             # source -> [(name, [line, col, line, col])]
+ANON = {}            # the same for members of anonymous namespaces, without the hash
 DEF = {}             # symbol -> ('code'|'data', source)
 
 
@@ -206,12 +207,14 @@ def load_symbols(workers):
                 p = l.split()
                 if len(p) == 3 and p[1] in 'TtDdBbRrVvWwC' and not p[2].startswith('.'):
                     if p[2] not in DEF:
+                        if '?A0x' in p[2]:
+                            ANON[canon(p[2])] = ('code' if p[1] in 'TtWw' else 'data', s)
                         DEF[p[2]] = ('code' if p[1] in 'TtWw' and not p[2].startswith('??_') else 'data', s)
 
 
 def canon(n):
     """clang prefixes functions with internal linkage by their file: 'Foo.cpp:name'"""
-    return re.split('[:;]', n)[-1]
+    return re.sub(r'\?A0x[0-9A-Fa-f]+', '?A0x', re.split('[:;]', n)[-1])      # and names anonymous namespaces by a hash of the path
 
 
 # ---------------------------------------------------------------- running
@@ -417,14 +420,14 @@ def slice_test(name, outdir, workers):
                     x['error'] = r.stdout[-1500:]
                     errs = re.findall(r'^(.*?)\((\d+),\d+\):\s*(?:fatal )?(?:error|note): (.*)$', r.stdout, re.M)
                     bad = {int(n) for p, n, _ in errs if key(p) == key(dst)}
-                    names = {q.split('::')[-1].split('(')[0].lstrip('~') for _, _, m in errs for q in re.findall(r"'([^']+)'", m)}
+                    names = {q.split('::')[-1].split('(')[0].lstrip('~') for _, _, m in errs for q in re.findall(r"'([^']+)'", m) if not q.startswith(('class ', 'struct ', 'const class ', 'const struct '))}
                     hit = 0
                     nl = [m.end() for m in re.finditer('\n', text)]
                     for c in x['cand']:
                         m = x['mode'][c['name']]
                         if m == 'keep':
                             continue
-                        by_name = m == 'drop' and any(len(n) > 2 and re.search(r'(?:^|[?@:])%s@' % re.escape(n), c['name']) for n in names)
+                        by_name = m == 'drop' and any(len(n) > 2 and re.match(r'\?(?:\?[01])?%s@' % re.escape(n), canon(c['name'])) for n in names)
                         at = text.find(f'slice_unreached("{canon(c["name"])}")') if m == 'stub' else -1
                         if by_name or (at >= 0 and bisect.bisect_right(nl, at) + 1 in bad):
                             x['mode'][c['name']] = 'stub' if m == 'drop' else 'keep'
@@ -446,7 +449,7 @@ def slice_test(name, outdir, workers):
     roots = {src} | ({MAIN} if v == 'main' else set())
     live = roots | {s for s, fns in FUN.items() if s in DB and s not in SKIP and (s != MAIN or v == 'main') and any(n in executed for n in fns)}
     hobj = [f'{TMP}\\harness\\slice_unreached.obj'] + ([] if v == 'main' else [f'{TMP}\\harness\\gtest_main.obj'])
-    traps, no_trap, rec['restored'] = set(), set(), 0
+    traps, no_trap, rec['restored'], pruned = set(), set(), 0, False
     exe = f'{w}\\{sid}.exe'
     for it in range(60):
         todo = sorted(live)
@@ -472,7 +475,7 @@ def slice_test(name, outdir, workers):
             progress = bool(traps & twice)
             traps -= twice
             for u in und:
-                kind, home = DEF.get(u, (None, None))
+                kind, home = DEF.get(u) or ANON.get(canon(u), (None, None))
                 if kind == 'code' and u not in no_trap:
                     progress |= u not in traps
                     traps.add(u)
@@ -484,6 +487,17 @@ def slice_test(name, outdir, workers):
             continue
         fin = run(exe, name)
         back = [n for n in fin['unreached'] if n not in no_trap]
+        if not back and same(fin) and not pruned:
+            # what earlier steps or other tests made necessary may not be: try once more without every function that does nothing
+            pruned, n, names = True, 0, {canon(x) for x in re.findall(r'\S+', open(f'{w}\\map', encoding='utf-8', errors='replace').read())}
+            for s in live:
+                used_r = {(c['a'], c['b']) for c in state[s]['cand'] if canon(c['name']) in names}
+                for c in state[s]['cand']:
+                    m = state[s]['mode'][c['name']]
+                    if m == 'stub' or (m == 'keep' and (c['a'], c['b']) not in used_r):
+                        state[s]['mode'][c['name']], n = 'drop', n + 1
+            if n:
+                continue
         if not back:
             break
         for n in back:
@@ -491,7 +505,7 @@ def slice_test(name, outdir, workers):
             traps -= {n, canon(n)}
             rec['restored'] += 1
             homes = [s for s in FUN if s in DB and any(canon(k) == canon(n) for k in FUN[s])]
-            if not homes and n in DEF:
+            if not homes and n in DEF and DEF[n][1] != MAIN:
                 live.add(DEF[n][1])
             for s in homes:
                 if s not in live and len(homes) > 1:
@@ -514,8 +528,8 @@ def slice_test(name, outdir, workers):
     good = same(fin)
     code = lambda t: sum(1 for l in re.sub(r'/\*.*?\*/|//[^\n]*', '', t, flags=re.S).splitlines() if l.strip())
     rec.update(slice={k: fin[k] for k in ('exit', 'result', 'failed', 'unreached')}, traps=len(traps), n_files_executed=sum(any(n in executed for n in f) for f in FUN.values()))
-    rec['files'] = [{'file': rel(s), 'functions': state[s]['n_fn'], 'executed': state[s]['n_exec'], 'stubbed': sum(m == 'stub' for m in state[s]['mode'].values()),
-                     'deleted': sum(m == 'drop' for m in state[s]['mode'].values()), 'lines_before': code(state[s]['tx'].raw), 'lines_after': code(state[s]['text'])} for s in sorted(live)]
+    rec['files'] = [{'file': rel(s), 'functions': state[s]['n_fn'], 'executed': state[s]['n_exec'], 'stubbed': state[s]['text'].count('{ slice_unreached('),
+                     'deleted': len({(c['a'], c['b']) for c in state[s]['cand'] if state[s]['mode'][c['name']] == 'drop'}), 'lines_before': code(state[s]['tx'].raw), 'lines_after': code(state[s]['text'])} for s in sorted(live)]
     if good:
         d, common, heads = f'{outdir}\\{sid}', f'{outdir}\\common', set()
         shutil.copytree(root, d, dirs_exist_ok=True)
