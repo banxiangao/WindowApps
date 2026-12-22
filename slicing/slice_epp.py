@@ -114,7 +114,8 @@ LIBS = list(dict.fromkeys(x if '\\' in x else x.upper() for x in LIBS))
 RES = glob.glob(f'{SLN}\\TestExplorer++\\{CFG}\\*.res')
 MANIFESTS = [f'{SLN}\\TestExplorer++\\{m}' for m in ('common-controls.manifest', 'compatibility.manifest')]
 CWD = f'{SLN}\\TestExplorer++\\{CFG}'
-REF = f'{TMP}\\reference.exe'
+REF = f'{TMP}\\ref\\reference.exe'
+DATA = f'{SLN}\\TestExplorer++\\Resources'            # files the tests read, next to the program
 
 
 def profile_lib():
@@ -230,7 +231,7 @@ def run(exe, test, env=None, timeout=60):
             for x in su.get('testsuite', []):
                 res = x.get('result')
                 # the first line is file:line, which differs in a slice
-                fails += [' '.join(f['failure'].split('\n', 1)[-1].split()) for f in x.get('failures', [])]
+                fails += [re.sub(r'<[0-9A-F]{2}[- ][0-9A-F .-]*>|0x[0-9A-Fa-f]+|\b[0-9A-F]{16}\b', '*', ' '.join(f['failure'].split('\n', 1)[-1].split())) for f in x.get('failures', [])]
     return {'exit': c, 'result': res, 'failed': sorted(fails), 'ok': res is not None and c in (0, 1), 'unreached': re.findall(r'slice_unreached: (\S+)', t)[:3], 'log': t[-1500:]}
 
 
@@ -265,6 +266,7 @@ def harness(workers):
             n = rel(s).replace('\\', '__') + '.obj'
             shutil.copy(DB[s]['obj'], f'{TMP}\\harness\\{n}')
             names[s] = f'{TMP}\\harness\\{n}'
+    shutil.copytree(DATA, os.path.dirname(REF) + '\\Resources', dirs_exist_ok=True)
     r = link([DB[MAIN]['obj'], *names.values()], REF, '/nologo', True, COVLINK())
     assert r.returncode == 0, r.stdout[-2000:]
     open(f'{TMP}\\cov.rsp', 'w').write('\n'.join(f'"{x}"' for x in names.values()))
@@ -330,6 +332,7 @@ def slice_test(name, outdir, workers):
         return {**rec, 'status': 'source-not-found'}
     sid = slice_id(name)
     w = tempfile.mkdtemp(dir=TMP, prefix='s_')
+    shutil.copytree(DATA, f'{w}\\Resources')
     ref = run(REF, name, {'LLVM_PROFILE_FILE': f'{w}\\ref.profraw'})
     rec['reference'] = {k: ref[k] for k in ('exit', 'result', 'failed')}
     if not ref['ok']:
@@ -498,7 +501,7 @@ def slice_test(name, outdir, workers):
                         state[s]['mode'][c['name']] = 'keep'
                         EXITF.add(c['name'])
     mp = open(f'{w}\\map', encoding='utf-8', errors='replace').read()
-    used = set(re.findall(r'\(([^()\s]+\.obj)\):', mp))
+    used = {re.split(r'[\\/]', x)[-1] for x in re.findall(r'\(([^()\n]+\.obj)\):', mp)}       # members of the library, named by their full path
     traps &= set(re.findall(r'\S+', mp))
     open(f'{w}\\traps.s', 'w').write(trap_asm(traps))
     live = roots | {s for s in live if os.path.basename(objname(s)) in used}
@@ -545,9 +548,21 @@ def slice_test(name, outdir, workers):
                 os.makedirs(os.path.dirname(t), exist_ok=True)
                 shutil.copy(p, t)
         shutil.copytree(HARN, f'{common}\\harness', dirs_exist_ok=True)
+        used_data = [f for f in os.listdir(DATA) if any(f in state[s]['text'] for s in live)]
+        for f in used_data:
+            os.makedirs(f'{d}\\Resources', exist_ok=True)
+            (shutil.copytree if os.path.isdir(f'{DATA}\\{f}') else shutil.copy)(f'{DATA}\\{f}', f'{d}\\Resources\\{f}')
+        rec['resources'] = used_data
+        fin = run(f'{d}\\{sid}.exe', name)          # once more in its own folder, with only the files that belong to it
+        good = same(fin)
+        if not good:
+            shutil.rmtree(d)
     rec['status'] = 'ok' if good else 'result-differs'
     if not good:
         rec['log'] = fin['log'][-800:]
+        rec['test_source'] = state[src]['text'][-2500:]
+        rec['test_modes'] = [(c['name'][:120], state[src]['mode'][c['name']]) for c in state[src]['cand']][:40]
+        rec['n_covered'] = len(executed)
     rec['seconds'] = round(time.time() - t0, 1)
     if good:
         json.dump(rec, open(f'{d}\\slice.json', 'w'), indent=1)
