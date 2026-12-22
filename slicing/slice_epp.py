@@ -109,7 +109,7 @@ for x in argv(_l):
 # the test program takes the rest from the link of Explorer++.exe and from #pragma comment(lib) in ClangCLLibs.cpp: system libraries by name, vcpkg's by folder
 LIBS += [x for d, f in (('Explorer++', 'lld-link'), ('Helper', 'llvm-lib')) for x in argv(next(y[2] for y in read_tlogs(f + '.command.1.tlog') if y[0] == d))
          if x.upper().endswith('.LIB') and '\\' not in x and not x.startswith('/') and x.upper() not in ('HELPER.LIB', 'EXPLORER++.LIB')]
-LIBS += ['wbemuuid.lib'] + glob.glob(f'{ROOT}\\vcpkg_installed\\x64-windows-static\\x64-windows-static\\lib\\*.lib')
+LIBS += ['wbemuuid.lib', 'comsuppw.lib'] + glob.glob(f'{ROOT}\\vcpkg_installed\\x64-windows-static\\x64-windows-static\\lib\\*.lib')
 LIBS = list(dict.fromkeys(x if '\\' in x else x.upper() for x in LIBS))
 RES = glob.glob(f'{SLN}\\TestExplorer++\\{CFG}\\*.res')
 MANIFESTS = [f'{SLN}\\TestExplorer++\\{m}' for m in ('common-controls.manifest', 'compatibility.manifest')]
