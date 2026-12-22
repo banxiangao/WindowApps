@@ -215,12 +215,12 @@ def canon(n):
 
 
 # ---------------------------------------------------------------- running
-def run(exe, test, env=None, timeout=60):
+def run(exe, test, env=None, timeout=60, cwd=None):
     js = f'{TMP}\\{os.path.basename(exe)}.json'
     if os.path.exists(js):
         os.remove(js)
     try:
-        p = subprocess.run([exe, f'--gtest_filter={test}', f'--gtest_output=json:{js}'], cwd=CWD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        p = subprocess.run([exe, f'--gtest_filter={test}', f'--gtest_output=json:{js}'], cwd=cwd or CWD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=timeout, env={**os.environ, **(env or {})})
         c, t = p.returncode, p.stdout.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired:
@@ -554,7 +554,12 @@ def slice_test(name, outdir, workers):
             os.makedirs(f'{d}\\Resources', exist_ok=True)
             (shutil.copytree if os.path.isdir(f'{DATA}\\{f}') else shutil.copy)(f'{DATA}\\{f}', f'{d}\\Resources\\{f}')
         rec['resources'] = used_data
-        fin = run(f'{d}\\{sid}.exe', name)          # once more in its own folder, with only the files that belong to it
+        if any('GetResourcesDirectoryPath' in state[s]['text'] for s in live):
+            os.makedirs(f'{d}\\Resources', exist_ok=True)
+        fin = run(f'{d}\\{sid}.exe', name, cwd=d)          # once more in its own folder, with only the files that belong to it
+        if not same(fin):
+            shutil.copytree(DATA, f'{d}\\Resources', dirs_exist_ok=True)
+            rec['resources'], fin = ['all'], run(f'{d}\\{sid}.exe', name, cwd=d)
         good = same(fin)
         if not good:
             shutil.rmtree(d)
