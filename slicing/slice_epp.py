@@ -106,9 +106,11 @@ for x in argv(_l):
             LIBS.append(p(x) if ('\\' in x) else x)
     elif u.startswith(('/SUBSYSTEM', '/MACHINE', '/NODEFAULTLIB', '/DELAYLOAD', '/DYNAMICBASE', '/NXCOMPAT')):
         LINKOPT.append(x)
-# clang builds name their third-party libraries in ClangCLLibs.cpp (#pragma comment)
-NOSRC = {s for s in DB if os.path.basename(s).lower() == 'clangcllibs.cpp'}
-LIBS += sorted({m for s in NOSRC for m in re.findall(r'#pragma comment\(lib,\s*"([^"]+)"', open(s, encoding='utf-8', errors='replace').read())})
+# the test program takes the rest from the link of Explorer++.exe and from #pragma comment(lib) in ClangCLLibs.cpp: system libraries by name, vcpkg's by folder
+LIBS += [x for x in argv(next(x[2] for x in read_tlogs('lld-link.command.1.tlog') if x[0] == 'Explorer++'))
+         if x.upper().endswith('.LIB') and '\\' not in x and not x.startswith('/') and x.upper() not in ('HELPER.LIB', 'EXPLORER++.LIB')]
+LIBS += ['wbemuuid.lib'] + glob.glob(f'{ROOT}\\vcpkg_installed\\x64-windows-static\\x64-windows-static\\lib\\*.lib')
+LIBS = list(dict.fromkeys(x if '\\' in x else x.upper() for x in LIBS))
 RES = glob.glob(f'{SLN}\\TestExplorer++\\{CFG}\\*.res')
 MANIFESTS = [f'{SLN}\\TestExplorer++\\{m}' for m in ('common-controls.manifest', 'compatibility.manifest')]
 CWD = f'{SLN}\\TestExplorer++\\{CFG}'
