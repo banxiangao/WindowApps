@@ -28,6 +28,15 @@ jobs:
           set "PATH=%PATH%;C:\Program Files\LLVM\bin"
           python -c "import os;l=[x for x in open(r'h/${{ inputs.tests }}',encoding='utf-8') if x.strip()];open('tests.txt','w',encoding='utf-8').writelines(l[int(os.environ['SHARD'])::int(os.environ['SHARDS'])])"
           python -u h\slicing\slice_epp.py target tests.txt out
+      - name: Rebuild two slices with their own build.cmd
+        if: always()
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang-cl.exe" ^| findstr /i "x64"') do set "PATH=%%~dpi;%PATH%"
+          rename target target_away
+          python h\slicing\rebuild_check.py out 2
+          rename target_away target
       - name: Pack
         if: always()
         shell: cmd

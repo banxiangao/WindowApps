@@ -535,7 +535,7 @@ def slice_test(name, outdir, workers):
         rec['n_headers'] = sum(key(p).startswith(tuple(key(f'{SLN}\\{x}') + '\\' for x in PROJ)) for p in heads)
         rec['n_headers_third_party'] = len(heads) - rec['n_headers']
         # build script: paths of the original tree are replaced by the shared folder ..\common
-        fix = lambda x: x.replace(ROOT + '\\', '%~dp0..\\common\\')
+        fix = lambda x: re.sub(re.escape(ROOT + '\\'), lambda m: '%~dp0..\\common\\', x, flags=re.I)
         L = ['@echo off', 'rem Builds this slice: run in an "x64 Native Tools" prompt with the LLVM tools (clang-cl, lld-link)', 'cd /d %~dp0', 'mkdir obj 2>nul']
         q = lambda x: f'"{x}"' if re.search(r'[\s;&=]', x) else x
         for s in sorted(live):
