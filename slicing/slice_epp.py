@@ -501,7 +501,8 @@ def slice_test(name, outdir, workers):
                         state[s]['mode'][c['name']] = 'keep'
                         EXITF.add(c['name'])
     mp = open(f'{w}\\map', encoding='utf-8', errors='replace').read()
-    used = {re.split(r'[\\/]', x)[-1] for x in re.findall(r'\(([^()\n]+\.obj)\):', mp)}       # members of the library, named by their full path
+    used = {re.split(r'[\\/(]', x)[-1] for x in re.findall(r'(\S+\.obj)\)?:\(', mp)}       # object files that contribute a section
+    assert os.path.basename(objname(src)) in used, 'link map not understood: ' + mp[:600]
     traps &= set(re.findall(r'\S+', mp))
     open(f'{w}\\traps.s', 'w').write(trap_asm(traps))
     live = roots | {s for s in live if os.path.basename(objname(s)) in used}
