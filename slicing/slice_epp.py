@@ -330,6 +330,8 @@ def decl_start(tx, brace):
 
 
 def slice_test(name, outdir, workers):
+    name, _, extra = name.partition('\t')         # extra: functions that the other system (Wine) reached in an earlier slice
+    extra = {canon(x) for x in extra.split(',') if x}
     t0, suite_name = time.time(), split_name(name)
     src = TEST_AT.get(suite_name)
     rec = {'test': name, 'source': rel(src) if src else None}
@@ -359,6 +361,7 @@ def slice_test(name, outdir, workers):
     sh([PROFDATA, 'merge', '--sparse', raw, '-o', f'{w}\\p.profdata'])
     r = subprocess.run([PROFDATA, 'show', '--covered', f'{w}\\p.profdata'], capture_output=True, text=True, encoding='utf-8', errors='replace')
     executed = {l.strip().replace(';', ':') for l in r.stdout.splitlines() if l.strip()} | EXITF
+    executed |= {n for f in FUN.values() for n in f if canon(n) in extra}
     root, state = f'{w}\\slice', {}
 
     def st(s):
@@ -605,7 +608,7 @@ if __name__ == '__main__':
     lap('precompiled headers')
     harness(workers)
     lap('harness, reference program ' + profile_lib())
-    r = run(REF, tests[0], {'LLVM_PROFILE_FILE': f'{TMP}\\ref0.profraw'})
+    r = run(REF, tests[0].split('\t')[0], {'LLVM_PROFILE_FILE': f'{TMP}\\ref0.profraw'})
     lap(f"reference run: {r['exit']} {r['result']}")
     load_map()
     lap(f'function map: {sum(map(len, FUN.values()))} functions in {len(FUN)} files')
@@ -616,9 +619,9 @@ if __name__ == '__main__':
             try:
                 r = slice_test(t, outdir, workers)
             except Exception:
-                r = {'test': t, 'status': 'exception', 'log': traceback.format_exc()[-1500:]}
+                r = {'test': t.split('\t')[0], 'status': 'exception', 'log': traceback.format_exc()[-1500:]}
             fh.write(json.dumps(r) + '\n')
             fh.flush()
             fs = [f for f in r.get('files') or [] if isinstance(f, dict)]
-            lap(' '.join(map(str, (r['status'], t, r.get('harness', ''), r.get('harness_notes', ''), 'restored', r.get('restored', ''), 'traps', r.get('traps', ''), r.get('fallback', ''), r.get('seconds', ''),
+            lap(' '.join(map(str, (r['status'], r['test'], r.get('harness', ''), r.get('harness_notes', ''), 'restored', r.get('restored', ''), 'traps', r.get('traps', ''), r.get('fallback', ''), r.get('seconds', ''),
                                    f"files {len(fs)}/{r.get('n_files_executed', '')} lines {sum(f['lines_after'] for f in fs)}/{sum(f['lines_before'] for f in fs)}", r.get('slice', ''), (r.get('log') or '')[-900:] if r['status'] != 'ok' else ''))))

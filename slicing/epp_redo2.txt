@@ -1,0 +1,5 @@
+ApplicationDropperInvalidDataTest.Drop	?GetData@DataObjectImpl@@UEAAJPEAUtagFORMATETC@@PEAUtagSTGMEDIUM@@@Z
+ApplicationDropperInvalidDataTest.DropEffect	?GetData@DataObjectImpl@@UEAAJPEAUtagFORMATETC@@PEAUtagSTGMEDIUM@@@Z
+BookmarkDropperInvalidDataTest.Drop	?GetData@DataObjectImpl@@UEAAJPEAUtagFORMATETC@@PEAUtagSTGMEDIUM@@@Z
+BookmarkDropperInvalidDataTest.DropEffect	?GetData@DataObjectImpl@@UEAAJPEAUtagFORMATETC@@PEAUtagSTGMEDIUM@@@Z
+ShellEntryTest.RenameTopLevelItem	?PrintTo@@YAXAEBVPidlAbsolute@@PEAV?$basic_ostream@DU?$char_traits@D@std@@@std@@@Z
