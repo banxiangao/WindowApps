@@ -183,6 +183,7 @@ def split_name(t):
 FUN = {}             # source -> [(name, [line, col, line, col])]
 ANON = {}            # the same for members of anonymous namespaces, without the hash
 DEF = {}             # symbol -> ('code'|'data', source)
+INLINED = {}         # functions known from the coverage record only: always inlined, so no object has a symbol for them
 
 
 def load_map():
@@ -197,6 +198,7 @@ def load_map():
         reg = next((g for g in f['regions'] if g[5] == 0), None)
         if s and reg:
             FUN.setdefault(s, {})[f['name'].replace(';', ':')] = reg[:4]
+            INLINED[canon(f['name'])] = ('code', s)
 
 
 def load_symbols(workers):
@@ -453,6 +455,7 @@ def slice_test(name, outdir, workers):
     live = roots | {s for s, fns in FUN.items() if s in DB and s not in SKIP and (s != MAIN or v == 'main') and any(n in executed for n in fns)}
     hobj = [f'{TMP}\\harness\\slice_unreached.obj'] + ([] if v == 'main' else [f'{TMP}\\harness\\gtest_main.obj'])
     traps, no_trap, rec['restored'], pruned = set(), set(), 0, False
+    put_back = set()          # functions restored because the slice reached them; the last pruning leaves them
     exe = f'{w}\\{sid}.exe'
     for it in range(60):
         todo = sorted(live)
@@ -478,7 +481,7 @@ def slice_test(name, outdir, workers):
             progress = bool(traps & twice)
             traps -= twice
             for u in und:
-                kind, home = DEF.get(u) or ANON.get(canon(u), (None, None))
+                kind, home = DEF.get(u) or ANON.get(canon(u)) or INLINED.get(canon(u), (None, None))
                 if kind == 'code' and u not in no_trap:
                     progress |= u not in traps
                     traps.add(u)
@@ -497,7 +500,7 @@ def slice_test(name, outdir, workers):
                 used_r = {(c['a'], c['b']) for c in state[s]['cand'] if canon(c['name']) in names}
                 for c in state[s]['cand']:
                     m = state[s]['mode'][c['name']]
-                    if m == 'stub' or (m == 'keep' and (c['a'], c['b']) not in used_r):
+                    if (s, c['a'], c['b']) not in put_back and (m == 'stub' or (m == 'keep' and (c['a'], c['b']) not in used_r)):
                         state[s]['mode'][c['name']], n = 'drop', n + 1
             if n:
                 continue
@@ -515,6 +518,7 @@ def slice_test(name, outdir, workers):
                     continue
                 live.add(s)
                 hit = {(c['a'], c['b']) for c in st(s)['cand'] if canon(c['name']) == canon(n)}
+                put_back |= {(s, *h) for h in hit}
                 for c in state[s]['cand']:
                     if (c['a'], c['b']) in hit:
                         state[s]['mode'][c['name']] = 'keep'
