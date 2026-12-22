@@ -42,6 +42,14 @@ class Text:
         i = bisect.bisect_left(self.toks, begin, key=lambda t: t[1])
         return self.toks[i - 1][2] if i else 0
 
+    def macro_call(self, i):
+        """token i is the ')' of a macro used as a statement without semicolon, e.g. WX_DEFINE_LIST(x) before the next definition"""
+        o = self.close.get(self.toks[i][1])
+        if o is None or i + 1 >= len(self.toks) or '\n' not in self.s[self.toks[i][2]:self.toks[i + 1][1]] or self.toks[i + 1][0] != 'id':
+            return False
+        n = self.toks[bisect.bisect_left(self.toks, o, key=lambda t: t[1]) - 1]
+        return n[0] == 'id' and bool(re.fullmatch(r'(?:wx)?[A-Z][A-Z0-9_]{3,}', self.s[n[1]:n[2]]))
+
     def body(self, f):
         """(start of the declaration, '{', '}') of a gcov function record, or None (macro-generated, #if-split bodies)"""
         end = self.pos(f['end_line'], f['end_column'])
@@ -55,6 +63,8 @@ class Text:
             k, a, b = self.toks[i]
             t = self.s[a:b]
             if k == 'pp' or t in (';', '}', '{') or (t == ':' and i and self.s[self.toks[i - 1][1]:self.toks[i - 1][2]] in ('public', 'private', 'protected')):
+                break
+            if t == ')' and self.macro_call(i):
                 break
             i -= 1
         begin = self.toks[i + 1][1] if i + 1 < len(self.toks) else start

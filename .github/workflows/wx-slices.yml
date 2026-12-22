@@ -1,0 +1,26 @@
+# Runs the wxWidgets slices built on the cluster on native Windows (input: an asset of a release of this repository).
+name: wx-slices
+on:
+  workflow_dispatch:
+    inputs:
+      asset: {description: "asset name", default: "wx_slices.zip"}
+      tag: {description: "release tag", default: "wx-slices"}
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        shell: cmd
+        env: {SHARD: "${{ matrix.shard }}", SHARDS: 4, GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release download ${{ inputs.tag }} -p ${{ inputs.asset }}
+          7z x -y -ox ${{ inputs.asset }} > nul
+          python slicing\run_wx_slices.py x wx_windows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "wx-windows-${{ matrix.shard }}", path: wx_windows.jsonl, retention-days: 30}

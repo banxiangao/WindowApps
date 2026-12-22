@@ -304,6 +304,8 @@ def decl_start(tx, brace):
         t = tx.s[a:b]
         if k == 'pp' or t in (';', '{'):
             break
+        if t == ')' and tx.macro_call(j):
+            break
         if k == 'op' and t == ')' and a in tx.close:
             j = at(tx.close[a]) - 1
             continue
