@@ -23,6 +23,10 @@ jobs:
         working-directory: target
         run: git submodule update --init --depth 1 --jobs 8 Externals/tree-sitter-grammars Externals/wil Externals/md4c Externals/darkmodelib
       - uses: microsoft/setup-msbuild@v2
+      - name: Download build tools (re2c, lemon)
+        shell: cmd
+        working-directory: target
+        run: .\DownloadDeps.cmd
       - name: Build
         shell: cmd
         working-directory: target
