@@ -1,0 +1,35 @@
+# Builds the fuzz programs from Explorer++ slices, runs them on Windows (twice, to see what is not repeatable) and keeps programs, inputs and outputs.
+name: epp-fuzz
+on:
+  workflow_dispatch:
+    inputs:
+      n: {description: "cases per program", default: "20000"}
+      seed: {description: "seed of the inputs", default: "1"}
+      options: {description: "options of prepare.py", default: ""}
+jobs:
+  fuzz:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release download wx-slices -p fuzz_slices.zip
+          7z x -y -ox fuzz_slices.zip > nul
+          python fuzz\prepare.py x fuzz\targets ${{ inputs.options }} || exit /b 1
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang-cl.exe" ^| findstr /i "x64"') do set "PATH=%%~dpi;%PATH%"
+          mkdir out
+          for %%t in (transform wildcard displayname accelerator) do (call x\fuzz_%%t\build.cmd & copy x\fuzz_%%t\fuzz_%%t.exe out\)
+          cd /d %GITHUB_WORKSPACE%
+          dir out
+      - name: Run
+        shell: cmd
+        run: |
+          python fuzz\gen_inputs.py out ${{ inputs.n }} ${{ inputs.seed }}
+          for %%t in (transform wildcard displayname accelerator) do for %%k in (1 2) do python fuzz\run_fuzz.py out\fuzz_%%t.exe out\%%t.txt out\%%t.windows%%k.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: epp-fuzz, path: out, retention-days: 30}
