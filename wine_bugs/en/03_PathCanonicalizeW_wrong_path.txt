@@ -1,0 +1,134 @@
+Add this as a comment, don't open a new bug (the same bug as case 1):
+https://bugs.winehq.org/show_bug.cgi?id=58129
+
+Comment (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+As comment 2 says, the cause is in PathCanonicalizeW(), which PathCombineW()
+and PathAppendW() call. I compared it with Windows and found more inputs with
+a wrong result.
+The function returns TRUE in all of these cases.
+
+Case 1: a path segment starts with two dots but isn't ".." (this bug)
+---------------------------------------------------------------------
+Input                          Windows              Wine
+D:\docs\..notes\x              D:\docs\..notes\x    D:notes\x
+D:\p\q\..x                     D:\p\q\..x           D:\px
+D:\p\...\q                     D:\p\...\q           D:.\q
+D:\...                         D:\                  D:.
+
+PathCombineW(D:\docs, ..notes) D:\docs\..notes      D:notes
+PathAppendW(D:\, ..notes)      D:\..notes           D:notes
+
+"..notes" is a valid file name, so the result points to another file.
+
+Case 2: \\?\ prefix
+-------------------
+Input                          Windows              Wine
+\\?\D:\p\..\q                  D:\q                 \\?\D:\q
+\\?\UNC\srv\sh\p\..\q          \\srv\sh\q           \\?\UNC\srv\sh\q
+\\?\D:\..                      D:\                  \\?
+
+Case 3: the path ends with "\."
+-------------------------------
+Input                          Windows              Wine
+D:\p\.                         D:\p                 D:\p\.
+D:\.                           D:\                  D:\.
+
+Case 4: the path ends with dots
+-------------------------------
+Input                          Windows              Wine
+D:\p.                          D:\p                 D:\p.
+D:\p...                        D:\p                 D:\p...
+
+Case 5: the path starts with "." or ".."
+----------------------------------------
+Input                          Windows              Wine
+..\p                           p                    ..\p
+..\..\p                        p                    \p
+.                              \                    .
+..                             \                    ..
+
+Case 6: dots directly after the drive letter
+--------------------------------------------
+Input                          Windows              Wine
+D:.                            D:\                  D:.
+D:..                           D:\                  D:..
+D:.\p                          D:.\p                D:p
+
+Case 7: ".." goes above the share of a network path
+---------------------------------------------------
+Input                          Windows              Wine
+\\srv\sh\..\..\p               \\p                  \\srv\p
+\\srv\..                       \                    \\srv
+
+Two Explorer++ tests (TransformPathTest) fail because of case 2.
+
+Affected code
+-------------
+dlls/kernelbase/path.c, PathCanonicalizeW(), lines 1276-1367:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L1276-L1367
+
+  1299      /* Copy path root */
+  1300      if (*src == '\\')
+  1301      {
+  1302          *dst++ = *src++;
+  1303      }
+  1304      else if (*src && src[1] == ':')
+  1305      {
+  1306          /* X:\ */
+  1307          *dst++ = *src++;
+  1308          *dst++ = *src++;
+  1309          if (*src == '\\')
+  1310              *dst++ = *src++;
+  1311      }
+        ...
+  1318              if (src[1] == '\\' && (src == path || src[-1] == '\\' || src[-1] == ':'))
+        ...
+  1322              else if (src[1] == '.' && dst != buffer && dst[-1] == '\\')
+        ...
+  1332                          if (dst[-2] == ':' && (dst > buffer + 3 || dst[-3] == ':'))
+        ...
+  1342                          else if (dst[-2] != ':' && !PathIsUNCServerShareW(buffer))
+        ...
+  1362      /* Append \ to naked drive specs */
+  1363      if (dst - buffer == 2 && dst[-1] == ':')
+  1364          *dst++ = '\\';
+  1365      *dst++ = '\0';
+
+Case 1: line 1322 checks for a backslash and two dots, but not that the
+        segment ends after them.
+Case 2: lines 1299-1311 only know "\" and "X:" as roots. For \\?\D:\..,
+        line 1332 even goes back past the drive letter.
+Case 3: line 1318 only handles a "." that is followed by a backslash.
+Case 4: lines 1362-1365 don't remove trailing dots.
+Case 5: line 1322 needs a preceding backslash, so a leading ".." is kept.
+Case 6: the code at the end only handles a result of exactly "X:", and line
+        1318 removes a ".\" that follows the colon.
+Case 7: line 1342 stops at server\share.
+
+Suggested fix
+-------------
+On Windows, PathCanonicalizeW() and PathCchCanonicalizeEx() gave the same
+result for every input that I tested (78, including a few duplicates). Wine's
+PathCchCanonicalizeEx() is already right for all inputs listed above. So
+PathCanonicalizeW() could call it with a size of MAX_PATH and no flags, and
+turn a failure into an error code and FALSE. The handling of NULL and empty
+strings should stay.
+
+One thing to watch: Wine's PathCchCanonicalizeEx() loses directory names in
+drive-relative paths such as D:p\.\q (Windows: D:p\q, Wine: D:\q).
+PathCanonicalizeW() is right for these today, so that problem should be fixed
+first or at the same time.
+
+Related
+-------
+Bug 47766 (fixed): PathAllocCanonicalize() used to have the same error.
+Bug 60844: out-of-bounds read in the same function.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

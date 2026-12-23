@@ -1,0 +1,47 @@
+Summary:   shell32: Drive items use type 0x23, Windows uses 0x2f
+Product:   Wine
+Component: shell32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+Wine creates the shell item of a drive with another type byte than Windows.
+An item that was saved on Windows is therefore not equal to the item that Wine
+creates for the same drive.
+
+Case: a drive item saved on Windows is compared with one created by Wine
+------------------------------------------------------------------------
+                                    Windows               Wine
+Item for C:\ (third byte: type)     19 00 2f 43 3a 5c ..  19 00 23 43 3a 5c ..
+CompareIDs(), item for C:\ and a    equal                 different
+  C:\ item with type 0x2f
+
+Programs often store such items in configuration files or shortcuts. Six
+Explorer++ tests (*StorageTest.Load) read data of this kind.
+
+Affected code
+-------------
+dlls/shell32/pidl.c, _ILCreateDrive(), lines 1773-1793:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/shell32/pidl.c#L1773-L1793
+
+  1779      pidlOut = _ILAlloc(PT_DRIVE, sizeof(DriveStruct));
+
+PT_DRIVE is 0x23 (dlls/shell32/pidl.h, line 91). Line 95 defines PT_DRIVE1 as
+0x2F. _ILIsDrive() accepts four drive types when an item is read, but
+CompareIDs() compares the type bytes directly.
+
+Suggested fix
+-------------
+- Create drive items with type 0x2f, as current Windows versions do.
+- Keep accepting 0x23 and the other old values, because earlier Wine versions
+  may have saved such items.
+- Treating all drive types as equal in the comparison would not match Windows:
+  there, C:\ items with types 0x2f and 0x23 are different too.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

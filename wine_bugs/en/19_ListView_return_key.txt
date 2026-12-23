@@ -1,0 +1,63 @@
+Summary:   comctl32/listview: NM_RETURN and LVN_ITEMACTIVATE are not sent when no item has the focus
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+If a list view has items but none of them has the focus, VK_RETURN sends no
+notifications on Wine. Windows sends NM_RETURN and LVN_ITEMACTIVATE.
+
+I tested list, icon and report view with comctl32 versions 5 and 6. The result
+is always the same.
+
+Case 1: no item is selected
+---------------------------
+Windows: NM_RETURN and LVN_ITEMACTIVATE
+Wine:    nothing
+
+Case 2: one item is selected, but it doesn't have the focus
+-----------------------------------------------------------
+Windows: NM_RETURN and LVN_ITEMACTIVATE
+Wine:    nothing
+
+Case 2 happens when a program selects an item with LVIS_SELECTED only. The
+item can't be opened with the Enter key then.
+
+These are the same on both: an empty list sends nothing, and an item with the
+focus sends both notifications.
+
+The Explorer++ test ListViewKeyPressTest.Enter fails for this reason.
+
+Affected code
+-------------
+dlls/comctl32/listview.c, LISTVIEW_KeyDown(), lines 10073-10177:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/listview.c#L10073-L10177
+
+ 10096    case VK_RETURN:
+ 10097      if ((infoPtr->nItemCount > 0) && (infoPtr->nFocusedItem != -1))
+ 10098      {
+ 10099          if (!notify(infoPtr, NM_RETURN)) return 0;
+ 10100          if (!notify(infoPtr, LVN_ITEMACTIVATE)) return 0;
+ 10101      }
+ 10102      break;
+
+Line 10097 needs a list that isn't empty and an item with the focus. Windows
+only needs the first.
+
+Suggested fix
+-------------
+- Remove the condition that an item has the focus. Keep the check for an empty
+  list.
+- Keep the order of the two notifications and the handling of a window that
+  was destroyed in between.
+- Both cases could be added to dlls/comctl32/tests/listview.c. It only tests
+  the Enter key in the edit control today.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

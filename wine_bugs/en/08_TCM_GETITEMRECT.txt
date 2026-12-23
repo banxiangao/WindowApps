@@ -1,0 +1,69 @@
+Summary:   comctl32/tab: TCM_GETITEMRECT returns FALSE for existing tabs outside of the visible area
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+TCM_GETITEMRECT returns 0 if the tab exists but is outside of the visible area
+of the control. The rectangle is filled in correctly, but the program thinks
+that the call failed.
+
+The tables show the return values for tabs 0 to 3 of a control with 4 tabs. It
+makes no difference whether the control itself is shown.
+
+Case 1: the control has a size of 0x0
+-------------------------------------
+For example a new control before the first layout.
+
+Style                                      Windows    Wine
+default                                    1 1 1 1    0 0 0 0
+TCS_BUTTONS                                1 1 1 1    0 0 0 0
+TCS_MULTILINE                              1 1 1 1    0 0 0 0
+TCS_VERTICAL | TCS_MULTILINE               1 1 1 1    0 0 0 0
+
+Case 2: too many tabs for the width (60 pixels)
+-----------------------------------------------
+Style                                      Windows    Wine
+default                                    1 1 1 1    1 0 0 0
+TCS_BUTTONS                                1 1 1 1    1 0 0 0
+
+Both return 0 for a tab that doesn't exist.
+
+Four Explorer++ tests fail for this reason (TabView.cpp:1028).
+
+Affected code
+-------------
+dlls/comctl32/tab.c, TAB_InternalGetItemRect(), lines 368-499:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/tab.c#L368-L499
+
+   494    /* Check for visibility */
+   495    if (infoPtr->dwStyle & TCS_VERTICAL)
+   496      return (itemRect->top < clientRect.bottom) && (itemRect->bottom > clientRect.top);
+   497    else
+   498      return (itemRect->left < clientRect.right) && (itemRect->right > clientRect.left);
+
+dlls/comctl32/tab.c, TAB_GetItemRect(), lines 501-506:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/tab.c#L501-L506
+
+   505    return TAB_InternalGetItemRect(infoPtr, item, rect, NULL);
+
+The return value of TAB_InternalGetItemRect() means "is this tab visible", and
+the control uses it for painting. TCM_GETITEMRECT passes it on to the program.
+According to the documentation, the message returns TRUE if successful; it
+says nothing about visibility.
+
+Suggested fix
+-------------
+- Keep the internal function as it is, because painting depends on it.
+- Let the message handler return TRUE if the tab exists and FALSE otherwise.
+- dlls/comctl32/tests/tab.c checks the rectangle, but not the return value.
+  This check could be added.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

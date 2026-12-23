@@ -1,0 +1,99 @@
+Summary:   winex11: MapVirtualKeyEx() returns 0 for numeric keypad keys and made-up scan codes for others
+Product:   Wine
+Component: winex11.drv
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+MapVirtualKeyEx() returns wrong values for several keys if the X11 driver is
+used. With the X11 driver disabled, all 381 conversions that I tested are the
+same as on Windows. Keyboard layout: US (00000409).
+
+Case 1: scan code to virtual key (MAPVK_VSC_TO_VK), keypad + - *
+----------------------------------------------------------------
+Scan code           Windows              Wine
+0x4a (keypad -)     0x6d VK_SUBTRACT     0
+0x4e (keypad +)     0x6b VK_ADD          0
+0x37 (keypad *)     0x6a VK_MULTIPLY     0x2c VK_SNAPSHOT
+
+Case 2: virtual key to scan code (MAPVK_VK_TO_VSC), keypad digits
+-----------------------------------------------------------------
+Virtual key         Windows              Wine
+VK_NUMPAD0          0x52                 0
+VK_NUMPAD1          0x4f                 0
+VK_NUMPAD9          0x49                 0
+VK_DECIMAL          0x53                 0x79
+
+VK_NUMPAD2 to VK_NUMPAD8 return 0 on Wine as well.
+
+Case 3: keys that the keyboard doesn't have (MAPVK_VK_TO_VSC)
+-------------------------------------------------------------
+Virtual key         Windows              Wine
+0x19 VK_KANJI       0                    0x7b
+0x15 VK_KANA        0                    0x7a
+0x03 VK_CANCEL      0x46                 0x68
+
+Some other keys, such as F13-F24, are different too.
+
+Affected code
+-------------
+dlls/winex11.drv/keyboard.c, X11DRV_MapVirtualKeyEx(), lines 2425-2563:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/winex11.drv/keyboard.c#L2425-L2563
+
+  2449                  if ((keyc2vkey[keyc] & 0xFF) == wCode)
+        ...
+  2451                      ret = keyc2scan( keyc, 0 ) & 0xFF;
+        ...
+  2467                  if ((keyc2scan( keyc, 0 ) & 0xFF) == (wCode & 0xFF))
+  2468                  {
+  2469                      ret = keyc2vkey[keyc] & 0xFF;
+  2470                      /* Only stop if it's not a numpad vkey; otherwise keep
+  2471                         looking for a potential better vkey. */
+  2472                      if (ret && (ret < VK_NUMPAD0 || VK_DIVIDE < ret))
+  2473                          break;
+
+The scan codes in line 2467 come from this function:
+
+dlls/winex11.drv/keyboard.c, keyc2scan(), lines 149-243:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/winex11.drv/keyboard.c#L149-L243
+
+   241      /* otherwise just make up some extended scancode */
+   242      return 0x200 | (key & 0x7f);
+
+Case 1: after a keypad key was found, the loop goes on to look for a better
+        key (lines 2470-2473). Any later key with the same low 8 bits then
+        overwrites the result, even if it has no virtual key (0). Line 2467
+        drops the high bits, so 0x137 (Print Screen) and the made-up 0x24a
+        also match.
+Case 2: the driver's table has VK_INSERT, VK_END etc. for the keypad digits,
+        but not VK_NUMPAD0-9. The generic code in win32u converts the digits
+        first; the X11 driver doesn't.
+Case 3: keyc2scan() returns a made-up scan code (0x200 plus a number, line 242)
+        for keys that aren't on a standard keyboard. MapVirtualKeyEx() drops
+        the high bits and returns the rest as a real scan code.
+
+Suggested fix
+-------------
+- Case 1: don't overwrite a result with 0, tell normal keys and extended keys
+  (0x1xx) apart, and skip made-up scan codes.
+- Case 2: convert VK_NUMPAD0-9 and VK_DECIMAL first, like the generic code.
+- Case 3: return 0 for made-up scan codes.
+- Or leave everything to the generic code in win32u. This is a bigger change
+  and has to be tested with other keyboard layouts.
+- test_key_map in dlls/user32/tests/input.c expects VK_LEFT for the reverse
+  conversion if VK_NUMPAD4 and VK_LEFT have the same scan code. This part is
+  skipped today, because Wine returns 0 for the keypad digits.
+
+Related
+-------
+Bug 60476: keys of Japanese keyboards get made-up scan codes. This comes from
+the same line as case 3 (line 242), but the report is only about Japanese
+keyboards.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

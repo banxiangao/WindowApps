@@ -1,0 +1,91 @@
+Add this as a comment, don't open a new bug (very likely the same bug):
+https://bugs.winehq.org/show_bug.cgi?id=41578
+
+Comment (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+This looks like a problem in GetKeyNameText(): with the X11 driver it returns
+"Control" where Windows returns "Ctrl". I compared the names of 177 scan codes
+with Windows (US layout, 00000409), and 53 are different. With the X11 driver
+disabled, there is no difference at all.
+
+Case 1: other names than on Windows
+-----------------------------------
+Scan code      Windows       Wine
+0x01c          Enter         Return
+0x001          Esc           Escape
+0x01d          Ctrl          Control
+0x039          Space         space
+0x04a          Num -         KP_Subtract
+0x04e          Num +         KP_Add
+0x149          Page Up       Prior
+0x151          Page Down     Next
+
+Programs show these names in menus and settings, so the user sees texts like
+"Control+Return".
+
+Case 2: right Shift, Ctrl and Alt
+---------------------------------
+Scan code      Windows       Wine
+0x036          Right Shift   Shift
+0x11d          Right Ctrl    Control
+0x138          Right Alt     Alt
+
+Case 3: no such key on the X11 keyboard
+---------------------------------------
+Scan code      Windows              Wine
+0x14a          returns 1, "-"       returns 0
+0x14e          returns 1, "+"       returns 0
+0x139          returns 1, a space   returns 0
+
+Comment 1 asks for other affected applications: the Explorer++ unit test
+AcceleratorHelperTest fails for the same reason.
+
+Affected code
+-------------
+dlls/winex11.drv/keyboard.c, X11DRV_GetKeyNameText(), lines 2568-2681:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/winex11.drv/keyboard.c#L2568-L2681
+
+  2646        name = XKeysymToString(keys);
+        ...
+  2656                rc = ntdll_umbstowcs( name, idx - name + 1, lpBuffer, nSize );
+        ...
+  2659                return rc;
+        ...
+  2668            rc = ntdll_umbstowcs( name, strlen(name) + 1, lpBuffer, nSize );
+        ...
+  2671            return rc;
+        ...
+  2679    *lpBuffer = 0;
+  2680    return 0;
+
+The generic code in win32u looks the names up in the key name table and gives
+the right result, but it is only used if the driver returns -1. The X11 driver
+almost never does:
+
+Case 1: line 2646 returns the name from XKeysymToString().
+Case 2: lines 2654-2659 remove "_L" and "_R" from the end of the name.
+Case 3: if no key is found, lines 2679-2680 return 0 (no name), not -1.
+
+Suggested fix
+-------------
+- Return -1 for all keys that need no special handling in the X11 driver. This
+  is already done for 0x145 (Num Lock), see line 2579.
+- The most thorough way is to use the generic code for all keys. This needs a
+  comparison with other keyboard layouts first: the generic code depends on
+  the driver's keyboard tables and uses the US layout if there are none.
+- Several todo_value marks in test_keynames (dlls/user32/tests/input.c) could
+  then be removed.
+
+Related
+-------
+Bug 10549 (closed as abandoned): "GetKeyNameText returns different text from
+Windows".
+Bug 16195 (fixed): length returned by the same function.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

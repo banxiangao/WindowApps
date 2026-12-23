@@ -1,0 +1,86 @@
+Summary:   shell32: IShellFolder::CompareIDs() and ILIsEqual() treat different non-ANSI file names as equal
+Product:   Wine
+Component: shell32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+Two different files are reported as the same item if their names have the same
+length and only differ in characters outside of the current ANSI code page.
+
+Tested with code page 1252 and with files that were really created.
+
+Case 1: IShellFolder::CompareIDs()
+----------------------------------
+Files                  Windows      Wine
+日本 / 中国            different    equal
+аб / вг (Cyrillic)     different    equal
+日本 / 日本語          different    different (other length)
+x / y                  different    different (same as Windows)
+
+Case 2: ILIsEqual()
+-------------------
+Files                  Windows      Wine
+日本 / 中国            FALSE        TRUE
+аб / вг                FALSE        TRUE
+
+A file manager can therefore take one file for the other, for example when it
+selects, refreshes or looks up an item.
+
+Affected code
+-------------
+dlls/shell32/shlfolder.c, SHELL32_CompareIDs(), lines 496-557:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/shell32/shlfolder.c#L496-L557
+
+   500      char szTemp1[MAX_PATH];
+   501      char szTemp2[MAX_PATH];
+        ...
+   526      _ILSimpleGetText (pidl1, szTemp1, MAX_PATH);
+   527      _ILSimpleGetText (pidl2, szTemp2, MAX_PATH);
+   528      nReturn = lstrcmpiA (szTemp1, szTemp2);
+
+dlls/shell32/pidl.c, ILIsEqual(), lines 474-513:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/shell32/pidl.c#L474-L513
+
+   476      char    szData1[MAX_PATH];
+   477      char    szData2[MAX_PATH];
+        ...
+   499          _ILSimpleGetText(pidltemp1, szData1, MAX_PATH);
+   500          _ILSimpleGetText(pidltemp2, szData2, MAX_PATH);
+   501  
+   502          if (lstrcmpiA( szData1, szData2 ))
+
+Both get the names from this function:
+
+dlls/shell32/pidl.c, _ILSimpleGetText(), lines 1956-2019:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/shell32/pidl.c#L1956-L2019
+
+  1983      else if (( szSrc = _ILGetTextPointer(pidl) ))
+        ...
+  1987              lstrcpynA(szOut, szSrc, uOutSize);
+        ...
+  1994          WideCharToMultiByte(CP_ACP,0,szSrcW, -1, szTemp, MAX_PATH, NULL, NULL);
+
+The names are converted to ANSI before the comparison. Characters that don't
+exist in the code page become "?", so both names end up as "??". The items
+also contain the full Unicode name, but _ILSimpleGetText() uses the ANSI name
+first.
+
+Suggested fix
+-------------
+- Compare the Unicode names, ignoring case. pidl.c already has
+  _ILSimpleGetTextW().
+- ILIsParent() and ILFindChild() use the same ANSI comparison and should be
+  changed too. I only read their source and didn't test them.
+- Some items may have no Unicode name, or come from a newer Windows version
+  with a longer extension block that Wine can't read. The code has to fall
+  back to the ANSI name for these.
+- Two non-ANSI file names could be added to the tests in dlls/shell32/tests/.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

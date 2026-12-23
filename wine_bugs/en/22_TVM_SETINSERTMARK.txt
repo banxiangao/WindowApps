@@ -1,0 +1,47 @@
+Summary:   comctl32/treeview: TVM_SETINSERTMARK with a NULL item doesn't remove the insertion mark
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+According to the documentation, TVM_SETINSERTMARK with a NULL item removes the
+insertion mark. On Wine it does nothing and returns 0. Versions 5 and 6 behave
+the same.
+
+Case: lParam is NULL
+--------------------
+Call                     Windows    Wine
+valid item               1          1
+NULL                     1          0
+NULL again               1          0
+
+A program that shows the mark during drag and drop can't remove it afterwards.
+One Explorer++ test fails for this reason (TreeView.cpp:767).
+
+Affected code
+-------------
+dlls/comctl32/treeview.c, TREEVIEW_SetInsertMark(), lines 2068-2082:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/treeview.c#L2068-L2082
+
+  2073      if (!TREEVIEW_ValidItem(infoPtr, item))
+  2074          return 0;
+
+Line 2073 checks whether the item is valid. NULL isn't a valid item, so the
+function returns before it clears the mark.
+
+Suggested fix
+-------------
+- For NULL, clear the stored mark, redraw the control and return 1.
+- Keep returning 0 for other invalid handles.
+- Check that nothing is painted if there is no mark.
+- test_get_set_insertmark only tests the colour of the mark. Setting and
+  removing it could be added.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

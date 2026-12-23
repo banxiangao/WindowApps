@@ -1,0 +1,79 @@
+Summary:   comctl32/listview: LVM_HITTEST misses the leftmost 4 pixels of a row in report view
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+In report view (LVS_REPORT, without LVS_EX_FULLROWSELECT), LVM_HITTEST returns
+-1 for the pixels at the left edge of a row where Windows returns the row.
+
+The tables show the returned item for the pixels 0 to 6 from the left edge of
+the first row. The result is the same with and without icons.
+
+Case 1: comctl32 version 5
+--------------------------
+Pixel        0    1    2    3    4    5    6
+Windows     -1   -1    0    0    0    0    0
+Wine        -1   -1   -1   -1    0    0    0
+
+Case 2: comctl32 version 6
+--------------------------
+Pixel        0    1    2    3    4    5    6
+Windows      0    0    0    0    0    0    0
+Wine        -1   -1   -1   -1    0    0    0
+
+The Explorer++ test ListViewTest.ItemPosition fails for this reason.
+
+Affected code
+-------------
+dlls/comctl32/listview.c, LISTVIEW_HitTest(), lines 7626-7786:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/listview.c#L7626-L7786
+
+  7733      LISTVIEW_GetItemOrigin(infoPtr, iItem, &Position);
+  7734      opt.x = lpht->pt.x - Position.x - Origin.x;
+        ...
+  7753      if (!PtInRect(&rcBounds, opt)) return -1;
+        ...
+  7783          if (!PtInRect(&rcBounds, opt)) iItem = -1;
+
+The position and the rectangles come from these functions:
+
+dlls/comctl32/listview.c, LISTVIEW_GetItemOrigin(), lines 2286-2309:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/listview.c#L2286-L2309
+
+  2303          lpptPosition->x = REPORT_MARGINX;
+
+dlls/comctl32/listview.c, LISTVIEW_GetItemMetrics(), lines 2353-2582:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/listview.c#L2353-L2582
+
+  2430                  Icon.left += infoPtr->iconSize.cx * lpLVItem->iIndent + REPORT_MARGINX;
+
+- The margin is counted twice (both versions). REPORT_MARGINX is 2 pixels. It
+  is added to the origin of the row (line 2303) and again to the icon
+  rectangle (line 2430). The hit test subtracts the origin (line 7734) and
+  then compares with the icon rectangle (line 7783), so it is off by 4 pixels
+  in total. Wine isn't consistent with itself either: the label rectangle
+  that it returns starts at pixel 2, but pixels 2 and 3 don't hit the item.
+- Version 6 has other rules. On Windows, the left margin is 4 pixels there,
+  and the whole margin belongs to the item. Wine uses the same values for both
+  versions.
+
+Suggested fix
+-------------
+- First fix the common problem: use the same origin for the point and for the
+  rectangles in the hit test, so that the margin is only counted once.
+- Then handle version 6: a margin of 4 pixels that belongs to the item.
+- The two helper functions are also used for painting and LVM_GETITEMRECT, so
+  it is safer to change only the hit test. If the margin is changed, painting
+  has to be checked as well.
+- Pixels 0-6 could be added to test_hittest in dlls/comctl32/tests/listview.c,
+  separately for version 5 and version 6.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

@@ -1,0 +1,63 @@
+Summary:   msvcrt: Reading from a write-only stream doesn't set the error indicator
+Product:   Wine
+Component: msvcrt
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+If a program reads from a stream that was opened with "w", the call fails, but
+ferror() returns 0 afterwards. Programs use ferror() to tell an error from the
+end of the file, so they miss the error. msvcrt.dll and ucrtbase.dll share
+this code.
+
+Case 1: fread()
+---------------
+                          Windows     Wine
+fread() returns           0           0
+ferror() afterwards       non-zero    0
+
+Case 2: fgetc()
+---------------
+                          Windows     Wine
+fgetc() returns           -1          -1
+ferror() afterwards       non-zero    0
+
+Affected code
+-------------
+dlls/msvcrt/file.c, _fread_nolock(), lines 4295-4369:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/msvcrt/file.c#L4295-L4369
+
+  4313    } else if(!(file->_flag & _IOREAD )) {
+  4314          if(file->_flag & _IORW) {
+  4315                  file->_flag |= _IOREAD;
+  4316          } else {
+  4317          return 0;
+  4318      }
+
+dlls/msvcrt/file.c, _filbuf(), lines 3700-3739:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/msvcrt/file.c#L3700-L3739
+
+  3711      if(!(file->_flag & _IOREAD)) {
+  3712          if(file->_flag & _IORW)
+  3713              file->_flag |= _IOREAD;
+  3714          else
+  3715              return EOF;
+  3716      }
+
+Both return without setting _IOERR when the stream isn't readable (lines 4317
+and 3715). Writing to a read-only stream sets the flag correctly.
+
+Suggested fix
+-------------
+- Set the error flag of the stream before these two returns.
+- I didn't test errno. Its value should be checked on Windows first.
+- fgets(), fgetwc() and others also use _filbuf(), so they should be fixed at
+  the same time. The tests could confirm this.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

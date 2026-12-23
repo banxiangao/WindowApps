@@ -1,0 +1,59 @@
+Summary:   comctl32/treeview: TVM_HITTEST label area is 4 pixels narrower than the rectangle from TVM_GETITEMRECT
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+TVM_GETITEMRECT (with TRUE) returns a label rectangle that is 4 pixels wider
+than the text. TVM_HITTEST doesn't count these 4 pixels as part of the label;
+Windows does. Versions 5 and 6 behave the same.
+
+Case 1: a point in the rightmost 4 pixels of the label rectangle
+----------------------------------------------------------------
+Distance to the right edge    Windows             Wine
+5 pixels or more              TVHT_ONITEMLABEL    TVHT_ONITEMLABEL
+1 to 4 pixels                 TVHT_ONITEMLABEL    TVHT_ONITEMRIGHT
+exactly on the edge           TVHT_ONITEMLABEL    TVHT_ONITEMRIGHT
+
+Case 2: an item with an empty label
+-----------------------------------
+The text has a width of 0, so the rectangle only consists of the 4 extra
+pixels. On Windows they all belong to the label. On Wine none of them does, so
+the label can't be hit at all.
+
+The Explorer++ tests TreeViewTest.ItemPosition and MiddleClick fail for this
+reason.
+
+Affected code
+-------------
+dlls/comctl32/treeview.c, TREEVIEW_HitTest(), lines 3795-3872:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/treeview.c#L3795-L3872
+
+  3843      if (x >= item->textOffset + item->textWidth)
+  3844      {
+  3845          lpht->flags = TVHT_ONITEMRIGHT;
+  3846      }
+
+The rectangle is returned by this function, which adds 4 to the right:
+
+dlls/comctl32/treeview.c, TREEVIEW_GetItemRect(), lines 2089-2129:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/treeview.c#L2089-L2129
+
+  2119          lpRect->right = item->textOffset + item->textWidth + 4;
+
+Suggested fix
+-------------
+- Use the same width for the hit test as for TVM_GETITEMRECT, preferably with
+  one constant for both.
+- On Windows the pixel exactly on the right edge belongs to the label too.
+- test_TVM_HITTEST in dlls/comctl32/tests/treeview.c only checks the left
+  side. The right side could be added.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

@@ -1,0 +1,77 @@
+Summary:   kernelbase: PathAllocCanonicalize() drops directory names from drive-relative paths like "D:p\.\q"
+Product:   Wine
+Component: kernel32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+PathAllocCanonicalize(), PathCchCanonicalizeEx() and PathCchCanonicalize()
+return a wrong path if there is no backslash after the drive letter. "D:p" is
+valid and means "p in the current directory of drive D". The functions return
+success.
+
+Case 1: the path contains "\.\" or ends with "\."
+-------------------------------------------------
+Input            Windows      Wine
+D:p\.\q          D:p\q        D:\q
+D:p\q\.\r        D:p\q\r      D:\r
+D:p\.\           D:p\         D:\
+D:p\.            D:p          D:\
+
+The directory names are lost, and the result is another path.
+
+Case 2: \\?\ prefix
+-------------------
+Input            Windows      Wine
+\\?\D:p\q        D:p\q        D:\p\q
+\\?\D:p          D:p          D:\p
+
+Affected code
+-------------
+dlls/kernelbase/path.c, PathAllocCanonicalize(), lines 233-418:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L233-L418
+
+   285              /* Fill in \ in X:\ if the \ is missing */
+   286              if (is_drive_spec( dst ) && dst[2]!= '\\')
+   287              {
+   288                  dst[2] = '\\';
+   289                  dst[3] = 0;
+   290              }
+        ...
+   359              /* If X:\ is not complete, then complete it */
+   360              if (is_drive_spec( buffer ) && buffer[2] != '\\')
+   361              {
+   362                  root_end = buffer + 2;
+   363                  dst = buffer + 3;
+   364                  buffer[2] = '\\';
+   365                  /* If next character is \, use the \ to fill in */
+   366                  if (src[0] == '\\') src++;
+   367              }
+
+Case 1: lines 359-367 complete "X:" to "X:\", but they only check that the
+        third character isn't a backslash. In "D:p" it is the first letter of
+        the directory name. It is overwritten, the write position is moved
+        back, and everything written so far is lost.
+Case 2: lines 285-290 do the same after removing \\?\, also without checking
+        whether something follows the drive letter.
+
+Suggested fix
+-------------
+- Case 1: only add the backslash if the buffer contains nothing but "X:".
+- Case 2: only add it if nothing follows the drive letter. Windows returns
+  D:\ for \\?\D:, so this must be kept.
+- The inputs could be added to alloccanonicalize_tests in
+  dlls/kernelbase/tests/path.c. It has "C:a", but no drive-relative path
+  with "\.".
+
+Related
+-------
+Bug 47766 (fixed): another problem in the same function.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

@@ -1,0 +1,62 @@
+Summary:   kernelbase: PathCreateFromUrl() doesn't append a backslash when the last segment is "." or ".."
+Product:   Wine
+Component: shlwapi
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+Windows adds a backslash if the last segment of the path is "." or "..". Wine
+doesn't. This is a minor problem.
+
+Case 1: the last segment is ".."
+--------------------------------
+Input                   Windows          Wine
+file:///c:/a/..         c:\a\..\         c:\a\..
+file://srv/sh/..        \\srv\sh\..\     \\srv\sh\..
+file:..                 ..\              ..
+
+Case 2: the last segment is "."
+-------------------------------
+Input                   Windows          Wine
+file:///c:/a/.          c:\a\.\          c:\a\.
+file:.                  .\               .
+
+These are the same on both: "file:///c:/a/../b" (".." isn't the last segment)
+and "file:///c:/a.." (not a segment of its own).
+
+Affected code
+-------------
+dlls/kernelbase/path.c, PathCreateFromUrlW(), lines 3020-3150:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L3020-L3150
+
+  3113      /* Copy the remainder of the path */
+  3114      len += lstrlenW(src);
+  3115      lstrcpyW(dst, src);
+  3116  
+  3117       /* First do the Windows-specific path conversions */
+  3118      for (dst = tpath; *dst; dst++)
+  3119          if (*dst == '/') *dst = '\\';
+  3120      if (is_escaped_drive_spec( tpath ))
+  3121          tpath[1] = ':'; /* c| -> c: */
+        ...
+  3126          hr = UrlUnescapeW(tpath, NULL, &len, URL_UNESCAPE_INPLACE);
+
+Wine copies the rest of the URL, replaces the slashes and decodes the escaped
+characters, but it doesn't look at the last segment.
+
+Suggested fix
+-------------
+- After the conversion, append a backslash if the last segment is exactly "."
+  or "..".
+- Count this character in the returned length, in the required length for
+  buffers that are too small, and in the size of the temporary buffer.
+- I didn't test URLs with a query ("?"), a fragment ("#") or escaped dots
+  ("%2e"). They should be checked on Windows first.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

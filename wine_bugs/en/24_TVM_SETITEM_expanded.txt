@@ -1,0 +1,69 @@
+Summary:   comctl32/treeview: TVM_SETITEM with I_CHILDRENCALLBACK doesn't clear TVIS_EXPANDED on items without children
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+If an expanded item has lost all of its children and the program sets its
+cChildren to I_CHILDRENCALLBACK, Windows clears the expanded state. Wine keeps
+it. Versions 5 and 6 behave the same.
+
+Case: expanded item without children, cChildren = I_CHILDRENCALLBACK
+--------------------------------------------------------------------
+Steps: insert a parent and a child, expand the parent, delete the child, set
+cChildren of the parent with TVM_SETITEM, get the state of the parent.
+
+Children left    cChildren set to            Windows          Wine
+0                I_CHILDRENCALLBACK          not expanded     expanded
+0                0 or 1                      expanded         expanded
+1                I_CHILDRENCALLBACK, 0, 1    expanded         expanded
+
+In the first case, Windows also clears TVIS_EXPANDEDONCE.
+
+A possible effect (from reading the source, not tested): when the item gets
+children again, Wine thinks that it is already expanded and doesn't send the
+expand notifications. The Explorer++ test
+TreeViewTest.MoveNodeCollapsesParent fails for this reason.
+
+Affected code
+-------------
+dlls/comctl32/treeview.c, TREEVIEW_DoSetItemT(), lines 1164-1280:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/treeview.c#L1164-L1280
+
+  1214      if (tvItem->mask & TVIF_CHILDREN)
+  1215      {
+  1216          item->cChildren = tvItem->cChildren;
+  1217  
+  1218          if (item->cChildren == I_CHILDRENCALLBACK)
+  1219              callbackSet |= TVIF_CHILDREN;
+  1220          else
+  1221              callbackClear |= TVIF_CHILDREN;
+  1222      }
+
+The code only stores the new cChildren value. It doesn't check whether the
+item still has children and doesn't change the state. The behaviour of Windows
+isn't documented; I got it from the 6 combinations in the table.
+
+Suggested fix
+-------------
+- If cChildren is set to I_CHILDRENCALLBACK and the item has no children,
+  clear TVIS_EXPANDED and TVIS_EXPANDEDONCE. Don't change the state for other
+  values.
+- This function is also called for new items. They aren't expanded, so they
+  shouldn't be affected, but all tree view tests should be run.
+- The 6 combinations could be added to dlls/comctl32/tests/treeview.c.
+
+Related
+-------
+Bug 56431 may be related, but I didn't verify this: in a .NET program, the
+plus sign of a tree view item disappears after expanding and collapsing it,
+and the item can't be expanded again.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

@@ -1,0 +1,63 @@
+Summary:   comctl32/treeview: Version 6 is missing the 3 pixel left margin of items
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+With comctl32 version 6, Windows leaves 3 pixels at the left side of a tree
+view. Wine doesn't.
+
+Case: version 6, any style
+--------------------------
+Left position of the label rectangle of a root item, in pixels:
+
+Style                                               Windows v6    Wine
+none, TVS_HASBUTTONS, TVS_HASLINES or               3             0
+  TVS_LINESATROOT
+TVS_HASLINES | TVS_LINESATROOT                      22            19
+
+Version 5 on Windows doesn't have the 3 pixels, like Wine (only tested without
+styles). TVM_HITTEST on these 3 pixels returns TVHT_ONITEMINDENT on Windows.
+
+With an image list, the difference is 6 pixels. 3 of them come from this
+margin; I didn't look for the source of the other 3.
+
+The layout is slightly different from Windows. The Explorer++ test
+TreeViewTest.ItemPosition also depends on it.
+
+Affected code
+-------------
+dlls/comctl32/treeview.c, TREEVIEW_ComputeItemInternalMetrics(), lines 913-926:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/treeview.c#L913-L926
+
+   920      item->linesOffset = infoPtr->uIndent * (lar ? item->iLevel : item->iLevel - 1)
+   921          - infoPtr->scrollX;
+   922      item->stateOffset = item->linesOffset + infoPtr->uIndent;
+   923      item->imageOffset = item->stateOffset
+   924          + (STATEIMAGEINDEX(item->state) ? infoPtr->stateImageWidth : 0);
+   925      item->textOffset  = item->imageOffset + infoPtr->normalImageWidth;
+
+The positions of the lines, the image and the text are computed from 0,
+without a margin and without a difference between the versions.
+
+Suggested fix
+-------------
+- Add 3 pixels to the start position in version 6. Version 5: no change.
+- All other positions are derived from it and move together. Hit testing,
+  painting and the horizontal scroll range should be checked.
+- The other 3 pixels with an image list have to be understood first.
+
+Related
+-------
+Bug 47028 may have the same cause, but I didn't verify this: in WinSCP, the
+hosts list has a space between the border and the icons on Windows, but not on
+Wine.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

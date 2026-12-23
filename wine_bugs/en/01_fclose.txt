@@ -1,0 +1,67 @@
+Summary:   msvcrt: fclose() returns 0 when flushing the buffer fails, and EOF because of an older stream error
+Product:   Wine
+Component: msvcrt
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+fclose() takes its return value from the stream's error flag, which it saves
+before it flushes the buffer. This gives wrong results in both directions.
+The code is shared by msvcrt.dll, ucrtbase.dll and the msvcrXX.dll versions.
+
+Case 1: buffered data is written by fclose(), and this write fails
+------------------------------------------------------------------
+Steps: open a writable stream, fwrite() 3 bytes (they stay in the buffer),
+make the following write fail, call fclose().
+
+How the write is made to fail                          Windows   Wine
+Stream on a pipe, read end closed before fclose()      -1        0
+Descriptor replaced by a read-only one with _dup2()    -1        0
+File is /dev/full (disk full, Wine only)               n/a       0
+
+The data is lost, but the program is told that it was saved.
+
+Case 2: an earlier error on the stream, but closing succeeds
+------------------------------------------------------------
+Steps: open a file with "r", call fwrite() or fputc() (this fails correctly
+and sets the error flag), call fclose().
+
+                                                       Windows   Wine
+Write to the read-only stream, then fclose()           0         -1
+fflush() first (it fails with -1), then fclose()       0         -1
+clearerr() first, then fclose()                        0         0 (same)
+
+The wxWidgets test FileFunctions::Error fails for this reason.
+
+Affected code
+-------------
+dlls/msvcrt/file.c, _fclose_nolock(), lines 3654-3679:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/msvcrt/file.c#L3654-L3679
+
+  3666    flag = file->_flag;
+        ...
+  3670    if(file->_flag & _IOWRT)
+  3671        _fflush_nolock(file);
+        ...
+  3678    return ((r == -1) || (flag & _IOERR) ? EOF : 0);
+
+The flag is saved before the flush, so it contains old errors (case 2) but
+not the error that has just happened (case 1). The return value of the flush
+is not used.
+
+Suggested fix
+-------------
+- Keep the result of the flush. Return EOF if flushing or closing the
+  descriptor fails, otherwise 0.
+- Don't use the stream's error flag for the return value.
+- Still free the buffer and close the descriptor if the flush fails.
+- Both cases could be added to dlls/msvcrt/tests/file.c. The pipe variant
+  works on Windows and on Wine.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

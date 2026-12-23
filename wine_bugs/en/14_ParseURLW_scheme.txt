@@ -1,0 +1,43 @@
+Summary:   kernelbase: ParseURLW() accepts non-ASCII letters in the URL scheme
+Product:   Wine
+Component: shlwapi
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+ParseURLW() accepts accented Latin letters in the scheme. This is a minor
+problem.
+
+Case: accented Latin letters in the scheme
+------------------------------------------
+Input       Windows                Wine
+éé:x        fails, 0x80041001      succeeds, scheme is "éé"
+aé:x        fails, 0x80041001      succeeds, scheme is "aé"
+中文:x      fails                  fails (same)
+
+0x80041001 is URL_E_INVALID_SYNTAX. The URL standard only allows ASCII
+letters, digits and "+", "-", "." in a scheme.
+
+Affected code
+-------------
+dlls/kernelbase/path.c, ParseURLW(), lines 2778-2803:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L2778-L2803
+
+  2787      while (*ptr && (iswalnum(*ptr) || *ptr == '-' || *ptr == '+' || *ptr == '.'))
+
+iswalnum() also returns true for letters such as "é".
+
+Suggested fix
+-------------
+- Only accept ASCII letters and digits. parse_scheme() in the same file (line
+  2726) already has this limit and could be used.
+- ParseURLA() uses isalnum(), whose result may depend on the locale. I only
+  read this part and didn't test it.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

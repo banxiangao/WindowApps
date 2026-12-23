@@ -1,0 +1,55 @@
+Summary:   comctl32/listview: Version 6 doesn't create the header when the control is created without WS_VISIBLE
+Product:   Wine
+Component: comctl32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+With comctl32 version 6, Windows creates the header of a report view list even
+if the control is created without WS_VISIBLE. Wine doesn't.
+
+This difference is already known: test_create in dlls/comctl32/tests/listview.c
+has 7 todo_wine_if(is_version_6) marks for it. I report it because it affects
+a real program: 29 Explorer++ tests fail for this reason.
+
+Case: version 6, LVS_REPORT, created without WS_VISIBLE
+-------------------------------------------------------
+Result of LVM_GETHEADER:
+
+                            Windows v6    Windows v5    Wine v5 and v6
+Right after creation        header        NULL          NULL
+After inserting a column    header        header        header
+
+If the control is visible when it is created, the header exists on both.
+Programs that use the header before they insert a column get NULL.
+
+Affected code
+-------------
+dlls/comctl32/listview.c, LISTVIEW_Create(), lines 9657-9700:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/comctl32/listview.c#L9657-L9700
+
+  9672    if ((infoPtr->uView == LV_VIEW_DETAILS) && (lpcs->style & WS_VISIBLE))
+  9673    {
+  9674      if (LISTVIEW_CreateHeader(infoPtr) < 0)  return -1;
+  9675    }
+  9676    else
+  9677      infoPtr->hwndHeader = 0;
+
+Line 9672 only creates the header if the control has WS_VISIBLE. This is the
+rule for version 5, but Wine uses it for version 6 as well.
+
+Suggested fix
+-------------
+- Version 6: always create the header in report view. Version 5: no change.
+- The control has to know which version it is.
+- Whether the header is shown (line 9685) should still depend on the same
+  conditions as today.
+- The 7 marks in the test can then be removed.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

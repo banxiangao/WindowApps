@@ -1,0 +1,73 @@
+Summary:   ntdll: RtlExpandEnvironmentStrings() doesn't expand a variable that follows an unmatched "%"
+Product:   Wine
+Component: ntdll
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+A variable isn't expanded if a single "%" or an unknown variable comes before
+it. This affects ExpandEnvironmentStringsW/A and RtlExpandEnvironmentStrings.
+
+In the examples, RV has the value "value" and nope doesn't exist.
+
+Case 1: a single percent sign in the text
+-----------------------------------------
+Input              Windows            Wine
+50% off %RV%       50% off value      50% off %RV%
+% %RV%             % value            % %RV%
+
+Case 2: an unknown variable shares a "%" with the next one
+----------------------------------------------------------
+Input              Windows            Wine
+%nope%RV%          %nopevalue         %nope%RV%
+
+Case 3: two percent signs in a row
+----------------------------------
+Input              Windows            Wine
+%%RV%              %value             %%RV%
+%%RV%%             %value%            %%RV%%
+
+The returned length is wrong too. For "50% off %RV%", a query for the required
+size returns 14 on Windows and 13 on Wine. The ANSI version behaves the same.
+
+These give the same result on both: "%nope% %RV%", "%nope%%RV%", "%%%RV%",
+"%RV%%".
+
+Affected code
+-------------
+dlls/ntdll/env.c, RtlExpandEnvironmentStrings(), lines 383-456:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/ntdll/env.c#L383-L456
+
+   408              for (len = 1; len < src_len; len++) if (src[len] == '%') break;
+   409              if (len < src_len)
+        ...
+   422                  else
+   423                  {
+   424                      var = src;  /* Copy original name instead */
+   425                      len++;
+   426                      src += len;
+   427                      src_len -= len;
+   428                      copy = len;
+   429                  }
+
+If the variable isn't found, the code copies both percent signs with the text
+between them and continues after the second one. But the second one can be the
+start of the next variable. Windows only copies the text before the second
+percent sign and continues the search at that sign.
+
+Suggested fix
+-------------
+- If the variable isn't found, only output the first percent sign and the
+  name. Continue with the second percent sign.
+- Keep the behaviour for buffers that are too small.
+  test_ExpandEnvironmentStringsW in dlls/kernel32/tests/environ.c has 49 items
+  for it; items 34-48 are about unknown variables.
+- The examples above could be added to this test.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

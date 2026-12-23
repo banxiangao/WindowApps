@@ -1,0 +1,67 @@
+Summary:   shell32: IShellFolder::CompareIDs() shouldn't compare the folder/file type when one of the items has no time stamps
+Product:   Wine
+Component: shell32
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+Some items are created without access to the disk and contain no time and no
+size. This happens with SHSimpleIDListFromPath(), or with SHParseDisplayName()
+and an IFileSystemBindData whose times are 0. Windows doesn't compare the
+folder/file type if one of the two items is like this. Wine always does.
+
+Case 1: same path, one item has no time stamps
+----------------------------------------------
+Steps: create a folder and get its item, remove the folder, call
+SHSimpleIDListFromPath() for the same path, compare the two items.
+
+Items (same path)                                     Windows    Wine
+Real folder / SHSimpleIDListFromPath()                equal      different
+Real folder / file from bind data, times are 0        equal      different
+Real file / folder from bind data, times are 0        equal      different
+Real folder / real file (one after the other)         different  different
+Folder and file from bind data, both with times       different  different
+
+Case 2: sort order when one item has no time stamps
+---------------------------------------------------
+Items                                       Windows           Wine
+Folder b / file a, at least one without     b after a         b before a
+  time stamps                               (by name)         (folder first)
+Folder b / file a, both with time stamps    b before a        b before a
+
+Four Explorer++ tests fail for this reason (ShellEntryTest and
+FileSystemWatcherTest).
+
+Affected code
+-------------
+dlls/shell32/shlfolder.c, SHELL32_CompareIDs(), lines 496-557:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/shell32/shlfolder.c#L496-L557
+
+   517      /* test for different types. Sort order is the PT_* constant */
+   518      type1 = _ILGetDataPointer (pidl1)->type;
+   519      type2 = _ILGetDataPointer (pidl2)->type;
+   520      if (type1 < type2)
+   521          return MAKE_HRESULT( SEVERITY_SUCCESS, 0, (WORD)-1 );
+   522      else if (type1 > type2)
+   523          return MAKE_HRESULT( SEVERITY_SUCCESS, 0, 1 );
+
+The type is always compared first, and a difference ends the comparison. The
+Windows rule isn't documented. I derived it from 22 comparisons.
+
+Suggested fix
+-------------
+- Before comparing the type, check that both items have a modification time.
+  If one of them is 0, only compare the names.
+- Don't remove the type comparison completely: Windows also sorts folders
+  first if both items have time stamps.
+- Limit this to normal folder and file items. Drives and special folders
+  should be compared as before.
+- Both tables could be added to dlls/shell32/tests/shlfolder.c.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

@@ -1,0 +1,61 @@
+Summary:   kernelbase: ParseURL() doesn't skip the leading slashes of "file:" URLs in pszSuffix
+Product:   Wine
+Component: shlwapi
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+For "file:" URLs with two or more slashes after the colon, pszSuffix points to
+the slashes on Wine. Windows skips them. cchSuffix is different as well. This
+affects ParseURLA() and ParseURLW(); the case of "file" doesn't matter.
+
+Case 1: two slashes
+-------------------
+Input                Windows pszSuffix    Wine pszSuffix
+file://srv/sh        srv/sh               //srv/sh
+file://c:/a          c:/a                 //c:/a
+
+Case 2: three or more slashes
+-----------------------------
+Input                Windows pszSuffix    Wine pszSuffix
+file:///c:/a         c:/a                 ///c:/a
+file:////srv/sh      /srv/sh              ////srv/sh
+
+These are the same on both: "file:/c:/a" (one slash, kept), "file:\\\c:\a"
+(backslashes, kept) and "http:///a" (other scheme, kept).
+
+Affected code
+-------------
+dlls/kernelbase/path.c, ParseURLW(), lines 2778-2803:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L2778-L2803
+
+  2797      result->cchProtocol = ptr - url;
+  2798      result->pszSuffix = ptr + 1;
+  2799      result->cchSuffix = lstrlenW(result->pszSuffix);
+
+dlls/kernelbase/path.c, ParseURLA(), lines 2747-2776:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L2747-L2776
+
+  2769      result->pszSuffix = ptr + 1;
+  2770      result->cchSuffix = strlen(result->pszSuffix);
+
+The suffix always starts after the colon, for every scheme. Windows handles
+"file:" in a special way: it skips "//", and one more "/" if there is one.
+
+Suggested fix
+-------------
+- If the scheme is "file", adjust the start and the length of the suffix with
+  this rule, in both versions. Don't change other schemes.
+- test_ParseURL in dlls/shlwapi/tests/url.c expects the suffix right after the
+  colon and has no "file:" URLs. The test data needs a field for the start of
+  the suffix.
+- Check first which code inside Wine calls ParseURL() with "file:" URLs, in
+  case it depends on the current behaviour.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

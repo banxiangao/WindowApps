@@ -1,0 +1,48 @@
+Summary:   kernelbase: PathIsRelative() treats any character before a colon as a drive letter
+Product:   Wine
+Component: shlwapi
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+PathIsRelativeW() and PathIsRelativeA() return FALSE for every string with a
+colon as the second character. Windows only does this if the first character
+is an ASCII letter. This is a minor problem.
+
+Case: the second character is a colon, the first one isn't a letter
+-------------------------------------------------------------------
+Input                          Windows    Wine
+"1:\a"                         TRUE       FALSE
+".:a", "_:x", "[:x", "::"      TRUE       FALSE
+" :x" (leading space), "é:a"   TRUE       FALSE
+"z:x", "Z:\x", "\a"            FALSE      FALSE
+
+I tested "1:\a", ".:a" and "_:x" with the ANSI version, with the same result.
+
+Affected code
+-------------
+dlls/kernelbase/path.c, PathIsRelativeW(), lines 977-985:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L977-L985
+
+   984      return !(*path == '\\' || (*path && path[1] == ':'));
+
+dlls/kernelbase/path.c, PathIsRelativeA(), lines 967-975:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/dlls/kernelbase/path.c#L967-L975
+
+   974      return !(*path == '\\' || (*path && path[1] == ':'));
+
+Both only check that the second character is a colon.
+
+Suggested fix
+-------------
+- Also check that the first character is A-Z or a-z.
+- is_drive_spec() and is_drive_specA() in the same file could be used. They
+  call isalpha(), so please check that "é" isn't accepted.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.

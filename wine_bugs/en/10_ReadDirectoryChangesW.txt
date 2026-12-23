@@ -1,0 +1,65 @@
+Summary:   server: Creating a file with CREATE_ALWAYS sends an extra FILE_ACTION_MODIFIED notification
+Product:   Wine
+Component: wineserver
+Version:   11.19
+
+Description (copy everything below this line)
+======================================================================
+
+Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
+The affected code is the same in 12.0-rc3, which I have not run yet. Line
+numbers are from 12.0-rc3.
+
+If a directory is watched with ReadDirectoryChangesW() and a new file is
+created with CREATE_ALWAYS, Wine reports one FILE_ACTION_MODIFIED too many.
+
+The filter is FILE_NOTIFY_CHANGE_LAST_WRITE or FILE_NOTIFY_CHANGE_SIZE; both
+give the same result. The tables show the number of FILE_ACTION_MODIFIED
+notifications. Each case was run 5 times with the same result.
+
+Case 1: create a new file, don't write to it
+--------------------------------------------
+                              Windows    Wine
+CREATE_ALWAYS                 0          1
+CREATE_NEW, OPEN_ALWAYS       0          0
+
+Case 2: create a new file, wait 60 ms, write once
+-------------------------------------------------
+                              Windows    Wine
+CREATE_ALWAYS                 1          2
+CREATE_NEW, OPEN_ALWAYS       1          1
+
+Without the delay, Linux may merge the two events, so the number isn't stable.
+CREATE_ALWAYS is common: std::ofstream and fopen(..., "w") use it. The
+Explorer++ test FileSystemWatcherTest.ModifyItem fails for this reason.
+
+Affected code
+-------------
+server/fd.c, open_fd(), lines 1895-2087:
+https://github.com/wine-mirror/wine/blob/wine-12.0-rc3/server/fd.c#L1895-L2087
+
+  1964          case FILE_OVERWRITE_IF:
+  1965              fd->unix_fd = open_file_or_dir( name, access | FILE_WRITE_DATA, O_CREAT, *mode );
+  1966              break;
+        ...
+  2046          if (is_replace_file_disposition( disposition ))
+        ...
+  2053              ftruncate( fd->unix_fd, 0 );
+
+After opening the file, the server truncates it whenever the disposition asks
+for replacing the contents, even if the file has just been created. The file
+is already empty, but Linux still sends a "modified" event for the truncation,
+and wineserver turns it into a notification.
+
+Suggested fix
+-------------
+- Only truncate the file if it existed before.
+- One way is to try to create the file exclusively first, and to treat it as
+  an existing file if this fails. Another way is to look at the size and skip
+  the truncation if it is already 0.
+- The second way is simpler, but it also drops the notification for a file
+  that existed and was empty. This should be tested on Windows first.
+- Both cases could be added to dlls/kernel32/tests/change.c.
+
+Note: AI tools were used for the analysis and for this text. Unless stated
+otherwise, the results come from running the same program on Windows and Wine.
