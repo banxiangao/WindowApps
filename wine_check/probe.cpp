@@ -214,6 +214,11 @@ static void paths()
         wchar_t b[MAX_PATH + 300] = L"?"; BOOL r = PathCanonicalizeW(b, p); out(p, f(L"%d %s", r, b));
         wchar_t c[MAX_PATH + 300] = L"?"; HRESULT h = PathCchCanonicalizeEx(c, MAX_PATH, p, 0); section = "PathCchCanonicalizeEx"; out(p, f(L"0x%x %s", h, SUCCEEDED(h) ? c : L"")); section = "PathCanonicalizeW";
     }
+    section = "PathIsRelativeW"; for (const wchar_t *p : {L"C:a", L"c:\\a", L"1:\\a", L".:a", L"\u00e9:a", L"\\a", L"a"}) out(p, f(L"%d", PathIsRelativeW(p)));
+    section = "ExpandEnvironmentStringsW"; SetEnvironmentVariableW(L"ProbeVar", L"VALUE");
+    for (const wchar_t *p : {L"%ProbeVar%", L"%none%", L"%none%ProbeVar%", L"%%ProbeVar%", L"%%%ProbeVar%", L"100%ProbeVar%", L"100% of %ProbeVar%", L"%none%none%", L"%ProbeVar"}) { wchar_t b[200]; ExpandEnvironmentStringsW(p, b, 200); out(p, b); }
+    section = "SHParseDisplayName, simple item"; for (const wchar_t *p : {L"C:\\a<b", L"C:\\a*", L"C:\\a\x01", L"C:\\a:b", L"C:\\a\\..\\b", L"C:\\a.", L"C:\\a ", L"C:\\a"}) { PIDLIST_ABSOLUTE q = 0; static BindData b; b.d.dwFileAttributes = FILE_ATTRIBUTE_NORMAL; IBindCtx *c; CreateBindCtx(0, &c); BIND_OPTS o{sizeof o, 0, STGM_CREATE, 0}; c->SetBindOptions(&o); c->RegisterObjectParam((LPOLESTR)STR_FILE_SYS_BIND_DATA, &b); HRESULT h = SHParseDisplayName(p, c, &q, 0, 0); c->Release(); wchar_t t[MAX_PATH] = L""; if (q) SHGetPathFromIDListW(q, t); out(p, f(L"0x%08x %s", h, t)); }
+    section = "PathCanonicalizeW";
     for (int n : {258, 259, 260, 261, 300})
     {
         wstring s = L"C:\\" + wstring(n - 3, 'a'); wchar_t b[1000] = L"?"; SetLastError(0); BOOL r = PathCanonicalizeW(b, s.c_str());
@@ -293,6 +298,9 @@ static void crt(const wchar_t *dll)
     x = fo(p, "r"); int n = (int)fw("abc", 1, 3, x), e = fe(x) != 0; out(f(L"%s: write to a stream opened with r", dll), f(L"fwrite %d, ferror %d, fclose %d", n, e, fc(x)));
     x = fo(p, "r"); fw("abc", 1, 3, x); ce(x); out(f(L"%s: the same, clearerr before fclose", dll), f(L"fclose %d", fc(x)));
     char b[4]; x = fo(p, "w"); n = (int)fr(b, 1, 3, x); e = fe(x) != 0; out(f(L"%s: read from a stream opened with w", dll), f(L"fread %d, ferror %d, fclose %d", n, e, fc(x)));
+    // an error that happens while fclose writes the buffer: the descriptor now belongs to a read-only file, writing fails and closing succeeds
+    auto d2 = (int(__cdecl *)(int, int))g("_dup2"); FILE *ro = fo(p, "r"); char p2[MAX_PATH]; strcpy_s(p2, p); strcat_s(p2, "2");
+    x = fo(p2, "w"); n = (int)fw("abc", 1, 3, x); d2(fn(ro), fn(x)); int c1 = fc(x); out(f(L"%s: buffered data cannot be written inside fclose", dll), f(L"fwrite %d, fclose %d", n, c1)); fc(ro);
     if (wcscmp(dll, L"msvcrt.dll") == 0)      // the invalid descriptor would stop a ucrt program
     {
         x = fo(p, "w"); fw("abc", 1, 3, x); cl(fn(x)); n = ff(x); out(f(L"%s: descriptor closed, fflush fails", dll), f(L"fflush %d, fclose %d", n, fc(x)));
