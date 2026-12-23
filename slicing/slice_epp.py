@@ -483,7 +483,13 @@ def slice_test(name, outdir, workers):
             traps -= twice
             for u in und:
                 kind, home = DEF.get(u) or ANON.get(canon(u)) or INLINED.get(canon(u), (None, None))
-                if kind == 'code' and u not in no_trap:
+                own = [c for c in st(home)['cand'] if canon(c['name']) == canon(u)] if home and '?A0x' in u and home in live else []
+                if own and u not in no_trap:
+                    # the name of a member of an anonymous namespace depends on the folder the file is compiled in: a body in the file instead
+                    for c in state[home]['cand']:
+                        if any((c['a'], c['b']) == (o['a'], o['b']) for o in own) and state[home]['mode'][c['name']] == 'drop':
+                            state[home]['mode'][c['name']], progress = 'stub', True
+                elif kind == 'code' and u not in no_trap:
                     progress |= u not in traps
                     traps.add(u)
                 elif home and home not in live and home != MAIN:
@@ -527,9 +533,10 @@ def slice_test(name, outdir, workers):
     mp = open(f'{w}\\map', encoding='utf-8', errors='replace').read()
     used = {re.split(r'[\\/(]', x)[-1] for x in re.findall(r'(\S+\.obj)\)?:\(', mp)}       # object files that contribute a section
     assert os.path.basename(objname(src)) in used, 'link map not understood: ' + mp[:600]
-    traps &= set(re.findall(r'\S+', mp))
-    open(f'{w}\\traps.s', 'w').write(trap_asm(traps))
     live = roots | {s for s in live if os.path.basename(objname(s)) in used}
+    # lld-link wants a definition for every symbol of the objects, also where /OPT:REF removes the reference afterwards
+    traps &= {l.split()[-1] for s in live for l in sh([NM, '--undefined-only', objname(s)]).stdout.splitlines() if l.split()}
+    open(f'{w}\\traps.s', 'w').write(trap_asm(traps))
     for s in state:
         if s not in live and os.path.exists(f'{root}\\{rel(s)}'):
             os.remove(f'{root}\\{rel(s)}')
