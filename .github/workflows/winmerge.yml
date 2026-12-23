@@ -1,0 +1,52 @@
+# Builds WinMerge's unit tests, once plain and once with AddressSanitizer, runs them twice and keeps programs, test data and results.
+name: winmerge
+on:
+  workflow_dispatch:
+    inputs:
+      ref: {description: "WinMerge commit", default: "f96502e7bb6999f95e363dd77e75f71b53c1a351"}
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: plain, asan: "false"}
+          - {kind: asan, asan: "true"}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with: {repository: WinMerge/winmerge, ref: "${{ inputs.ref }}", path: target}
+      - name: Submodules
+        shell: cmd
+        working-directory: target
+        run: git submodule update --init --depth 1 --jobs 8 Externals/tree-sitter-grammars Externals/wil Externals/md4c Externals/darkmodelib
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build
+        shell: cmd
+        working-directory: target
+        run: msbuild Testing\GoogleTest\UnitTests\UnitTests.vcxproj /p:Configuration=Release /p:Platform=x64 /p:EnableASAN=${{ matrix.asan }} /p:WholeProgramOptimization=false /m /v:minimal /nologo "/p:SolutionDir=%CD%\\"
+      - name: Run
+        if: always()
+        shell: cmd
+        working-directory: target\Testing\GoogleTest\UnitTests
+        run: |
+          mkdir %GITHUB_WORKSPACE%\out
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang_rt.asan_dynamic-x86_64.dll" ^| findstr /i "Hostx64\\x64"') do if ${{ matrix.asan }}==true copy "%%i" .
+          dir *.exe *.dll
+          UnitTests.exe --gtest_list_tests > %GITHUB_WORKSPACE%\out\list.txt
+          for %%k in (1 2) do UnitTests.exe --gtest_output=json:%GITHUB_WORKSPACE%\out\windows%%k.json > %GITHUB_WORKSPACE%\out\windows%%k.txt 2>&1
+          powershell -c "Get-Content $env:GITHUB_WORKSPACE\out\windows1.txt -Tail 40"
+          exit /b 0
+      - name: Pack
+        if: always()
+        shell: cmd
+        run: |
+          del /s /q target\*.obj target\*.pch target\*.ilk > nul
+          rmdir /s /q target\.git
+          7z a -tzip -mx3 out\tree.zip target\Testing target\Filters target\Plugins target\Version.h > nul
+          dir out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "winmerge-${{ matrix.kind }}", path: out, compression-level: 0, retention-days: 30}
