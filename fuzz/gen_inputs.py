@@ -65,9 +65,18 @@ def transform(r):
 def display(r):
     base = [p for p in PATHS if '%' not in p and not p.startswith(('\\\\', 'shell', 'ftp', 'search'))] + ['c:\\path\\to\\file.txt', 'c:\\Fake1', 'c:\\', 'c:\\windows', 'c:\\path\\to\\folder', 'c:\\dropped-folder']
     tok = [t for t in TOK if '\\\\' not in t and not t.startswith(('%', 'http', 'ftp', 'shell', 'search', 'mailto'))]
+    bad = set('\\/:*?"<>|')
+
+    def well_formed():      # most random changes are rejected as invalid; half of the inputs are names that a file can have
+        c = []
+        for _ in range(r.choice([1, 1, 2, 3, 5])):
+            s = ''.join(r.choice([r.choice('abcXYZ019._- ~$[]+,;=&%'), rnd_char(r)]) for _ in range(r.choice([1, 3, 8, 8, 20])))
+            s = ''.join(ch for ch in s if ch not in bad and ord(ch) >= 32)
+            c.append(r.choice([s, s, s, s + '.txt', s + '.', s + ' ', ' ' + s, 'PROGRA~1', 'con', 'y' * 200]) or 'a')
+        return 'c:\\' + '\\'.join(c)
     first = True
     while True:
-        for p in base if first else [mutate(r, r.choice(base), tok, base)[:600]]:
+        for p in base if first else [well_formed() if r.random() < .5 else mutate(r, r.choice(base), tok, base)[:600]]:
             q = p.replace('/', '\\')
             # drive c: only (exists on both systems); no network names, no named shell folders: they depend on the machine
             if '\\\\' in q[:2] or 'shell:' in q.lower() or (q[1:2] == ':' and q[0].lower() != 'c') or q.lower().startswith(('http', 'ftp', 'search')):
