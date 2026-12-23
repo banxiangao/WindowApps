@@ -177,6 +177,14 @@ static void treeview()
     TreeView_DeleteItem(t, ch); out(L"parent state after deleting one of two children", exp());
     TreeView_DeleteItem(t, ch2); out(L"parent state after deleting the last child", exp());
     node(t, p, L"new"); out(L"parent state after inserting a new child", exp()); (void)q;
+    struct { const wchar_t *what; int kids, cChildren; } sets[] = {{L"no children left, cChildren I_CHILDRENCALLBACK", 0, I_CHILDRENCALLBACK}, {L"no children left, cChildren 0", 0, 0}, {L"no children left, cChildren 1", 0, 1}, {L"one child, cChildren I_CHILDRENCALLBACK", 1, I_CHILDRENCALLBACK}, {L"one child, cChildren 0", 1, 0}};
+    for (auto &s : sets)
+    {
+        TreeView_DeleteAllItems(t); p = node(t, TVI_ROOT, L"parent"); ch = node(t, p, L"child"); TreeView_Expand(t, p, TVE_EXPAND); if (!s.kids) TreeView_DeleteItem(t, ch);
+        TVITEMW it{}; it.mask = TVIF_CHILDREN; it.hItem = p; it.cChildren = s.cChildren; BOOL ok = TreeView_SetItem(t, &it);
+        UINT st = TreeView_GetItemState(t, p, TVIS_EXPANDED | TVIS_EXPANDEDONCE);
+        out(f(L"TVM_SETITEM on an expanded item, %s", s.what), f(L"%d, EXPANDED %d, EXPANDEDONCE %d", ok, !!(st & TVIS_EXPANDED), !!(st & TVIS_EXPANDEDONCE)));
+    }
     DestroyWindow(t);
 }
 static void redraw()
@@ -185,6 +193,13 @@ static void redraw()
     auto g = [&] { return wstring(GetPropW(l, L"SysSetRedraw") ? L"set" : L"not set"); };
     out(L"property SysSetRedraw at start", g()); SendMessageW(l, WM_SETREDRAW, FALSE, 0); out(L"property SysSetRedraw after FALSE", g());
     SendMessageW(l, WM_SETREDRAW, TRUE, 0); out(L"property SysSetRedraw after TRUE", g()); DestroyWindow(l);
+    WNDCLASSW c{}; c.lpfnWndProc = DefWindowProcW; c.lpszClassName = L"plain"; c.hInstance = GetModuleHandleW(0); RegisterClassW(&c);
+    for (auto w : {std::pair<const wchar_t *, HWND>{L"message-only window", HWND_MESSAGE}, {L"popup window", nullptr}})
+    {
+        l = CreateWindowExW(0, L"plain", L"", w.second ? WS_DISABLED : WS_POPUP, 0, 0, 50, 50, w.second, 0, c.hInstance, 0); ShowWindow(l, SW_SHOW);
+        out(f(L"%s with DefWindowProc: SysSetRedraw at start", w.first), g()); SendMessageW(l, WM_SETREDRAW, FALSE, 0); out(f(L"%s with DefWindowProc: after FALSE, SysSetRedraw / WS_VISIBLE", w.first), g() + (IsWindowVisible(l) ? L" / visible" : L" / not visible"));
+        SendMessageW(l, WM_SETREDRAW, TRUE, 0); out(f(L"%s with DefWindowProc: after TRUE, SysSetRedraw / WS_VISIBLE", w.first), g() + (IsWindowVisible(l) ? L" / visible" : L" / not visible")); DestroyWindow(l);
+    }
 }
 
 // ---- kernelbase
