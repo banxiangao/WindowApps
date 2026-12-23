@@ -188,6 +188,67 @@ static void treeview()
     }
     DestroyWindow(t);
 }
+// ---- second layer: found when tests still failed after the first cause was removed
+static wstring notes;
+static LRESULT CALLBACK notifyProc(HWND w, UINT m, WPARAM a, LPARAM b)
+{
+    if (m == WM_NOTIFY)
+    {
+        int c = (int)((NMHDR *)b)->code;
+        if (c == NM_RETURN) notes += L"NM_RETURN "; else if (c == LVN_ITEMACTIVATE) notes += L"LVN_ITEMACTIVATE "; else if (c == LVN_KEYDOWN) notes += L"LVN_KEYDOWN ";
+    }
+    return DefWindowProcW(w, m, a, b);
+}
+static void second()
+{
+    section = "TreeView text position";
+    struct { const wchar_t *what; DWORD style; } c[] = {{L"no style", 0}, {L"HASBUTTONS", TVS_HASBUTTONS}, {L"HASLINES", TVS_HASLINES}, {L"LINESATROOT", TVS_LINESATROOT}, {L"HASLINES|LINESATROOT", TVS_HASLINES | TVS_LINESATROOT}, {L"HASBUTTONS|HASLINES|LINESATROOT", TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT}};
+    for (auto &x : c) for (int img : {0, 1})
+    {
+        HWND t = make(WC_TREEVIEWW, WS_POPUP | x.style, 300, 300);
+        if (img) TreeView_SetImageList(t, ImageList_Create(16, 16, ILC_COLOR32, 1, 1), TVSIL_NORMAL);
+        HTREEITEM a = node(t, TVI_ROOT, L"text"), b = node(t, a, L"child"); TreeView_Expand(t, a, TVE_EXPAND);
+        RECT r, l, k; TreeView_GetItemRect(t, a, &r, TRUE); TreeView_GetItemRect(t, a, &l, FALSE); TreeView_GetItemRect(t, b, &k, TRUE);
+        wstring s; for (int i = 0; i < 6; i++) s += hit(t, i, r.top) + L" ";
+        out(f(L"%s%s, indent / left of root text / left of child text / left of line", x.what, img ? L", image list" : L""), f(L"%d / %d / %d / %d", TreeView_GetIndent(t), r.left, k.left, l.left));
+        out(f(L"%s%s, hit at x = 0..5 of the root line", x.what, img ? L", image list" : L""), s);
+        DestroyWindow(t);
+    }
+    section = "ListView second layer";
+    for (auto s : {std::pair<const wchar_t *, const wchar_t *>{L"empty text", L""}, {L"some text", L"some text"}}) for (DWORD vis : {0ul, (DWORD)WS_VISIBLE})
+    {
+        HWND l = make(WC_LISTVIEWW, WS_POPUP | LVS_REPORT | vis, 300, 300);
+        LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH; col.cx = 100; col.pszText = (LPWSTR)L"c"; ListView_InsertColumn(l, 0, &col);
+        for (int i = 0; i < 3; i++) { LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = i; it.pszText = (LPWSTR)s.second; ListView_InsertItem(l, &it); }
+        RECT b, t, n; ListView_GetItemRect(l, 1, &b, LVIR_BOUNDS); ListView_GetItemRect(l, 1, &t, LVIR_LABEL); ListView_GetItemRect(l, 1, &n, LVIR_ICON);
+        wstring w = f(L"%s, %s", s.first, vis ? L"visible" : L"hidden");
+        out(w + L": left of bounds / icon / label", f(L"%d / %d / %d", b.left, n.left, t.left));
+        for (int x = b.left; x < b.left + 8; x++) { LVHITTESTINFO h{}; h.pt = {x, b.top}; int i = ListView_HitTest(l, &h); out(w + f(L": hit at x = %d of item 1", x), f(L"item %d flags 0x%x", i, h.flags)); }
+        LVINSERTMARK m{sizeof m, LVIM_AFTER, 0, 0};
+        out(w + L": LVM_SETINSERTMARK item 0", f(L"%d", (int)ListView_SetInsertMark(l, &m)));
+        LVINSERTMARK g{sizeof g}; g.iItem = 77; int ok = (int)ListView_GetInsertMark(l, &g); out(w + L": LVM_GETINSERTMARK", f(L"%d, item %d, flags %d", ok, g.iItem, g.dwFlags));
+        m.iItem = -1; m.dwFlags = 0; out(w + L": LVM_SETINSERTMARK item -1", f(L"%d", (int)ListView_SetInsertMark(l, &m)));
+        DestroyWindow(l);
+    }
+    WNDCLASSW wc{}; wc.lpfnWndProc = notifyProc; wc.lpszClassName = L"notes"; wc.hInstance = GetModuleHandleW(0); RegisterClassW(&wc);
+    for (int mode : {0, 1, 2, 3})
+    {
+        HWND p = CreateWindowExW(0, L"notes", L"", WS_POPUP, 0, 0, 400, 400, 0, 0, wc.hInstance, 0), l = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | LVS_REPORT, 0, 0, 300, 300, p, 0, wc.hInstance, 0);
+        LVCOLUMNW col{}; col.mask = LVCF_TEXT | LVCF_WIDTH; col.cx = 100; col.pszText = (LPWSTR)L"c"; ListView_InsertColumn(l, 0, &col);
+        for (int i = 0; i < 2; i++) { LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = i; it.pszText = (LPWSTR)L"t"; ListView_InsertItem(l, &it); }
+        UINT st = (mode & 1 ? LVIS_SELECTED : 0) | (mode & 2 ? LVIS_FOCUSED : 0); if (st) ListView_SetItemState(l, 1, st, st);
+        const wchar_t *w = mode == 0 ? L"nothing selected or focused" : mode == 1 ? L"selected, not focused" : mode == 2 ? L"focused, not selected" : L"selected and focused";
+        out(f(L"%s: focused item", w), f(L"%d", ListView_GetNextItem(l, -1, LVNI_FOCUSED)));
+        notes.clear(); SendMessageW(l, WM_KEYDOWN, VK_RETURN, 0); out(f(L"%s: notifications after VK_RETURN", w), notes.empty() ? L"none" : notes);
+        DestroyWindow(p);
+    }
+    section = "Paths second layer";
+    for (auto s : {L"c:h\\.\\", L"c:h\\..", L"c:.", L"c:..", L"c:a\\..\\b", L"c:\\h\\.\\", L"c:h", L"c:h\\.", L"h\\.\\", L"h\\.."})
+    {
+        wchar_t b[MAX_PATH] = L""; BOOL ok = PathCanonicalizeW(b, s); out(f(L"PathCanonicalizeW \"%s\"", s), f(L"%d \"%s\"", ok, b));
+        b[0] = 0; HRESULT h = PathCchCanonicalizeEx(b, MAX_PATH, s, 0); out(f(L"PathCchCanonicalizeEx \"%s\"", s), f(L"0x%x \"%s\"", h, b));
+    }
+}
 static void redraw()
 {
     section = "WM_SETREDRAW"; HWND l = make(WC_LISTVIEWW, WS_POPUP | WS_VISIBLE, 100, 100);
@@ -360,6 +421,6 @@ int wmain(int c, wchar_t **v)
 {
     wchar_t full[MAX_PATH]; GetFullPathNameW(v[1], MAX_PATH, full, 0); work = full; CreateDirectoryW(full, 0);
     OleInitialize(0); INITCOMMONCONTROLSEX i{sizeof i, ICC_WIN95_CLASSES}; InitCommonControlsEx(&i);
-    tab(); listview(); treeview(); redraw(); compareIds(); paths(); messages(); fileTimes(); crt(L"msvcrt.dll"); crt(L"ucrtbase.dll"); keys(); drop(); registry(); notifications();
+    tab(); listview(); treeview(); second(); redraw(); compareIds(); paths(); messages(); fileTimes(); crt(L"msvcrt.dll"); crt(L"ucrtbase.dll"); keys(); drop(); registry(); notifications();
     return 0;
 }
