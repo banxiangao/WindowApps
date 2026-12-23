@@ -1,0 +1,25 @@
+# Second check program: the same questions are asked on Windows here and later under Wine.
+name: recheck
+on: {workflow_dispatch: {}}
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
+          mkdir out
+          cd out
+          cl /nologo /std:c++20 /EHsc /MT /utf-8 ..\wine_check\recheck.cpp /Fe:recheck.exe /link /MANIFEST:EMBED || exit /b 1
+          cl /nologo /std:c++20 /EHsc /MT /utf-8 /DV5 ..\wine_check\recheck.cpp /Fe:recheck_v5.exe || exit /b 1
+          del *.obj
+          recheck.exe C:\rc1 > windows.tsv
+          echo exit %ERRORLEVEL%
+          recheck_v5.exe C:\rc5 > windows_v5.tsv
+          echo exit %ERRORLEVEL%
+          type windows.tsv | find /c /v ""
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: recheck, path: out, retention-days: 30}
