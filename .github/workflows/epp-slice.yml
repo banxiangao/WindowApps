@@ -35,7 +35,7 @@ jobs:
           for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
           for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang-cl.exe" ^| findstr /i "x64"') do set "PATH=%%~dpi;%PATH%"
           rename target target_away
-          python h\slicing\rebuild_check.py out 2
+          python h\slicing\rebuild_check.py out 99
           rename target_away target
       - name: Pack
         if: always()

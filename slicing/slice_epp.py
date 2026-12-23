@@ -413,9 +413,10 @@ def slice_test(name, outdir, workers):
         for step in range(12):
             text, edits = render(s)
             h = hashlib.md5((s + text).encode('utf-8', 'surrogateescape')).hexdigest()
-            if x.get('hash') == h and os.path.exists(dst):
+            if x.get('hash') == h == x.get('disk'):
                 return True
             open(dst, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(text)
+            x['disk'] = h             # differs from 'hash' after an edit that did not compile
             ck = f'{TMP}\\cache\\{h}'
             if not os.path.exists(ck + '.obj'):
                 d = DB[s]
@@ -538,6 +539,7 @@ def slice_test(name, outdir, workers):
     rec['files'] = [{'file': rel(s), 'functions': state[s]['n_fn'], 'executed': state[s]['n_exec'], 'stubbed': state[s]['text'].count('{ slice_unreached('),
                      'deleted': len({(c['a'], c['b']) for c in state[s]['cand'] if state[s]['mode'][c['name']] == 'drop'}), 'lines_before': code(state[s]['tx'].raw), 'lines_after': code(state[s]['text'])} for s in sorted(live)]
     if good:
+        assert all(state[s]['hash'] == state[s]['disk'] for s in live), 'source on disk is not the compiled one'
         d, common, heads = f'{outdir}\\{sid}', f'{outdir}\\common', set()
         shutil.copytree(root, d, dirs_exist_ok=True)
         shutil.copy(exe, f'{d}\\{sid}.exe')
