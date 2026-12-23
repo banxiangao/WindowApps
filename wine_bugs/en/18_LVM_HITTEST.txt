@@ -1,14 +1,13 @@
 Summary:   comctl32/listview: LVM_HITTEST misses the leftmost 4 pixels of a row in report view
 Product:   Wine
 Component: comctl32
-Version:   11.19
+Version:   12.0-rc3
 
 Description (copy everything below this line)
 ======================================================================
 
-Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
-The affected code is the same in 12.0-rc3, which I have not run yet. Line
-numbers are from 12.0-rc3.
+Tested with Wine 12.0-rc3, Wine 11.19 and Windows Server 2025 (10.0.26100).
+Both Wine versions behave the same. Line numbers are from 12.0-rc3.
 
 In report view (LVS_REPORT, without LVS_EX_FULLROWSELECT), LVM_HITTEST returns
 -1 for the pixels at the left edge of a row where Windows returns the row.

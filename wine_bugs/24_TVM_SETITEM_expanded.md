@@ -4,7 +4,7 @@
 |---|---|
 | 建议的英文标题 | comctl32/treeview: TVM_SETITEM with I_CHILDRENCALLBACK doesn't clear TVIS_EXPANDED on items without children |
 | 组件 | comctl32 |
-| 版本 | Wine 11.19 实测有问题；12.0-rc3 受影响的代码相同，还没有运行（正在排队编译） |
+| 版本 | Wine 12.0-rc3 和 11.19 实测都有问题 |
 
 源码中加粗并带 ► 的行是受影响的位置。分析过程使用了 AI 工具，测试结果来自实际运行。
 

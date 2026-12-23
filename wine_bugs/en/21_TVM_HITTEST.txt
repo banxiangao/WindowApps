@@ -1,14 +1,13 @@
 Summary:   comctl32/treeview: TVM_HITTEST label area is 4 pixels narrower than the rectangle from TVM_GETITEMRECT
 Product:   Wine
 Component: comctl32
-Version:   11.19
+Version:   12.0-rc3
 
 Description (copy everything below this line)
 ======================================================================
 
-Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
-The affected code is the same in 12.0-rc3, which I have not run yet. Line
-numbers are from 12.0-rc3.
+Tested with Wine 12.0-rc3, Wine 11.19 and Windows Server 2025 (10.0.26100).
+Both Wine versions behave the same. Line numbers are from 12.0-rc3.
 
 TVM_GETITEMRECT (with TRUE) returns a label rectangle that is 4 pixels wider
 than the text. TVM_HITTEST doesn't count these 4 pixels as part of the label;

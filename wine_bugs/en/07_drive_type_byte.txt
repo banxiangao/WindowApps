@@ -1,14 +1,13 @@
 Summary:   shell32: Drive items use type 0x23, Windows uses 0x2f
 Product:   Wine
 Component: shell32
-Version:   11.19
+Version:   12.0-rc3
 
 Description (copy everything below this line)
 ======================================================================
 
-Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
-The affected code is the same in 12.0-rc3, which I have not run yet. Line
-numbers are from 12.0-rc3.
+Tested with Wine 12.0-rc3, Wine 11.19 and Windows Server 2025 (10.0.26100).
+Both Wine versions behave the same. Line numbers are from 12.0-rc3.
 
 Wine creates the shell item of a drive with another type byte than Windows.
 An item that was saved on Windows is therefore not equal to the item that Wine

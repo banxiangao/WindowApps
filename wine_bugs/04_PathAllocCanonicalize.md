@@ -4,7 +4,7 @@
 |---|---|
 | 建议的英文标题 | kernelbase: PathAllocCanonicalize() drops directory names from drive-relative paths like "D:p\.\q" |
 | 组件 | kernel32（代码在 kernelbase，Bugzilla 没有这个组件；`PathAllocCanonicalize`、`PathCchCanonicalizeEx`、`PathCchCanonicalize`） |
-| 版本 | Wine 11.19 实测有问题；12.0-rc3 受影响的代码相同，还没有运行（正在排队编译） |
+| 版本 | Wine 12.0-rc3 和 11.19 实测都有问题 |
 
 源码中加粗并带 ► 的行是受影响的位置。分析过程使用了 AI 工具，测试结果来自实际运行。
 

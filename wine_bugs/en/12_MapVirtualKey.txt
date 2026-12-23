@@ -1,14 +1,13 @@
 Summary:   winex11: MapVirtualKeyEx() returns 0 for numeric keypad keys and made-up scan codes for others
 Product:   Wine
 Component: winex11.drv
-Version:   11.19
+Version:   12.0-rc3
 
 Description (copy everything below this line)
 ======================================================================
 
-Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
-The affected code is the same in 12.0-rc3, which I have not run yet. Line
-numbers are from 12.0-rc3.
+Tested with Wine 12.0-rc3, Wine 11.19 and Windows Server 2025 (10.0.26100).
+Both Wine versions behave the same. Line numbers are from 12.0-rc3.
 
 MapVirtualKeyEx() returns wrong values for several keys if the X11 driver is
 used. With the X11 driver disabled, all 381 conversions that I tested are the

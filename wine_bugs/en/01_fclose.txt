@@ -1,14 +1,13 @@
 Summary:   msvcrt: fclose() returns 0 when flushing the buffer fails, and EOF because of an older stream error
 Product:   Wine
 Component: msvcrt
-Version:   11.19
+Version:   12.0-rc3
 
 Description (copy everything below this line)
 ======================================================================
 
-Tested with Wine 11.19 and Windows Server 2025 (10.0.26100).
-The affected code is the same in 12.0-rc3, which I have not run yet. Line
-numbers are from 12.0-rc3.
+Tested with Wine 12.0-rc3, Wine 11.19 and Windows Server 2025 (10.0.26100).
+Both Wine versions behave the same. Line numbers are from 12.0-rc3.
 
 fclose() takes its return value from the stream's error flag, which it saves
 before it flushes the buffer. This gives wrong results in both directions.
