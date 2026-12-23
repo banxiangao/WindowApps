@@ -22,7 +22,7 @@ jobs:
           for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
           for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\clang-cl.exe" ^| findstr /i "x64"') do set "PATH=%%~dpi;%PATH%"
           mkdir out
-          for %%t in (transform wildcard displayname accelerator) do (call x\fuzz_%%t\build.cmd & copy x\fuzz_%%t\fuzz_%%t.exe out\)
+          for %%t in (transform wildcard displayname accelerator) do (call %GITHUB_WORKSPACE%\x\fuzz_%%t\build.cmd & copy %GITHUB_WORKSPACE%\x\fuzz_%%t\fuzz_%%t.exe %GITHUB_WORKSPACE%\out\)
           cd /d %GITHUB_WORKSPACE%
           dir out
       - name: Run
