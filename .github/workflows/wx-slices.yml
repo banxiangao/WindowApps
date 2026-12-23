@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset: {description: "asset name", default: "wx_slices.zip"}
+      mode: {description: "slices: run the slices; cov: coverage of the complete program for every test", default: "slices"}
       tag: {description: "release tag", default: "wx-slices"}
 jobs:
   run:
@@ -20,7 +21,7 @@ jobs:
         run: |
           gh release download ${{ inputs.tag }} -p ${{ inputs.asset }}
           7z x -y -ox ${{ inputs.asset }} > nul
-          python slicing\run_wx_slices.py x wx_windows.jsonl
+          if "${{ inputs.mode }}"=="cov" (python slicing\run_wx_cov.py x wx_windows_cov.zip) else (python slicing\run_wx_slices.py x wx_windows.jsonl)
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "wx-windows-${{ matrix.shard }}", path: wx_windows.jsonl, retention-days: 30}
+        with: {name: "wx-windows-${{ matrix.shard }}", path: "wx_windows*", retention-days: 30}
