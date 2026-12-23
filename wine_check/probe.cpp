@@ -116,6 +116,7 @@ static HWND make(const wchar_t *cls, DWORD style, int w, int h)
     if (!x) out(f(L"create %s", cls), f(L"error %u", GetLastError()));
     return x;
 }
+static int rectOf(HWND t, int i, RECT *r) { __try { return TabCtrl_GetItemRect(t, i, r); } __except (EXCEPTION_EXECUTE_HANDLER) { return -999; } }
 static void tab()
 {
     section = "TCM_GETITEMRECT";
@@ -126,7 +127,7 @@ static void tab()
         for (int i = 0; i < 3; i++) { TCITEMW it{}; it.mask = TCIF_TEXT; it.pszText = (LPWSTR)L"some text"; TabCtrl_InsertItem(t, i, &it); }
         for (int i : {0, 1, 2, 3, -1})
         {
-            RECT r{-7, -7, -7, -7}; BOOL ok = TabCtrl_GetItemRect(t, i, &r);
+            RECT r{-7, -7, -7, -7}; int ok = rectOf(t, i, &r); if (ok == -999) { out(f(L"control %s, tab %d of 3", x.what, i), L"access violation inside the control"); continue; }
             out(f(L"control %s, tab %d of 3", x.what, i), f(L"%d, %s", ok, r.left == -7 && r.right == -7 ? L"rect untouched" : IsRectEmpty(&r) ? L"rect empty" : L"rect filled"));
         }
         DestroyWindow(t);
