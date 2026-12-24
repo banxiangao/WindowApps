@@ -1,0 +1,24 @@
+# Runs the already built WinMerge unit tests (artifact of an earlier winmerge run) with AddressSanitizer, one process per test.
+name: winmerge-asan
+on:
+  workflow_dispatch:
+    inputs:
+      run: {description: "winmerge run with the programs", default: "51261044384"}
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: winmerge-asan, path: in, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}"}
+      - shell: cmd
+        run: |
+          7z x in\tree.zip -y > nul
+          mkdir out
+          cd target\Testing\GoogleTest\UnitTests
+          python %GITHUB_WORKSPACE%\winmerge\run_each.py %GITHUB_WORKSPACE%\out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: winmerge-asan-each, path: out, retention-days: 7}
