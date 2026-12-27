@@ -1,0 +1,58 @@
+# Builds fuzz programs from WinMerge source files (each program is linked with only the functions it needs) and runs them on Windows, plain (twice) and with AddressSanitizer (once).
+# The results are encrypted: memory errors, if there are any, are reported to the WinMerge authors first.
+name: winmerge-fuzz
+on:
+  workflow_dispatch:
+    inputs:
+      ref: {description: "WinMerge commit", default: "f96502e7bb6999f95e363dd77e75f71b53c1a351"}
+      n: {description: "random cases per program", default: "8000"}
+      seed: {description: "seed of the inputs", default: "1"}
+jobs:
+  fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: plain, asan: "false"}
+          - {kind: asan, asan: "true"}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: WinMerge/winmerge, ref: "${{ inputs.ref }}", path: target}
+      - name: Submodules
+        shell: cmd
+        working-directory: target
+        run: git submodule update --init --depth 1 --jobs 8 Externals/tree-sitter-grammars Externals/wil Externals/md4c Externals/darkmodelib
+      - uses: microsoft/setup-msbuild@v2
+      - name: Download build tools (re2c, lemon)
+        shell: cmd
+        working-directory: target
+        run: .\DownloadDeps.cmd
+      - name: Build
+        shell: cmd
+        working-directory: target
+        env: {CL: "/Gy /Gw"}
+        run: |
+          python ..\winmerge\fuzz\prepare_wm.py . ..\winmerge\fuzz || exit /b 1
+          msbuild Testing\GoogleTest\UnitTests\UnitTests.vcxproj /p:Configuration=Release /p:Platform=x64 /p:EnableASAN=${{ matrix.asan }} /p:WholeProgramOptimization=false /m /v:minimal /nologo "/p:SolutionDir=%CD%\\"
+      - name: Link the fuzz programs
+        shell: cmd
+        run: winmerge\fuzz\link_wm.cmd ${{ matrix.asan }}
+      - name: Run
+        shell: cmd
+        run: |
+          python winmerge\fuzz\gen_wm.py out ${{ inputs.n }} ${{ inputs.seed }} || exit /b 1
+          if ${{ matrix.asan }}==true (python winmerge\fuzz\run_wm.py out asan) else (for %%k in (1 2) do python winmerge\fuzz\run_wm.py out windows%%k)
+      - name: Encrypt
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p enc && 7z a -tzip -mx5 r.zip ./out/* > /dev/null
+          openssl rand -hex 32 > k && openssl enc -aes-256-cbc -pbkdf2 -in r.zip -out enc/results.bin -pass file:k
+          openssl pkeyutl -encrypt -pubin -inkey winmerge/fuzz/results_public_key.pem -pkeyopt rsa_padding_mode:oaep -in k -out enc/key.bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "winmerge-fuzz-${{ matrix.kind }}", path: enc, compression-level: 0, retention-days: 14}
