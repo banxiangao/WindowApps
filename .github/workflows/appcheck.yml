@@ -32,7 +32,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
           sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
-          sudo apt-get -qq update; V='${{ matrix.ver }}'
+          for k in 1 2 3; do timeout 120 sudo apt-get -qq update && break; done; V='${{ matrix.ver }}'
           sudo apt-get -qq install -y --no-install-recommends xvfb wine-devel=$V wine-devel-amd64=$V wine-devel-i386=$V > apt.log 2>&1 || { tail -30 apt.log; exit 1; }
           export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix WINEDEBUG=-all DISPLAY=:77; Xvfb :77 >/dev/null 2>&1 & sleep 2
           export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix WINEDEBUG=-all DISPLAY=:77
