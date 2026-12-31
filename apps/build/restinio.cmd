@@ -1,4 +1,4 @@
-set PATH=%PATH%;C:\Program Files\Git\usr\bin
+python -c "p='externals.rb';s=open(p).read().replace('fmt/archive/12.0.0.zip','fmt/archive/12.0.0.tar.gz');open(p,'w').write(s)"
 call gem install Mxx_ru
 call mxxruexternals
 cd dev

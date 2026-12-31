@@ -120,7 +120,7 @@ def collect(app):
                 found.append((os.path.splitext(os.path.basename(e))[0], [W(x) for x in g['runner']] + [e] if g.get('runner') else [e], c, env, False, True))
         for name, cmd, cwd, ev, wf, exp in found:
             ex = shutil.which(cmd[0]) or cmd[0]; cmd = [ex] + cmd[1:]
-            for x in cmd:
+            for x in [os.path.normpath(y) for y in cmd]:
                 if x.lower().startswith(T.lower()) and os.path.isfile(x): dirs.add(os.path.dirname(x))
             base = cmd + pre + args; kind = g['kind'] if g['kind'] not in ('auto', 'ctest') else (detect(cmd + pre, cwd, ev) if exp else 'exe')
             cs = cases(kind, base, cwd, ev) if exp and kind != 'exe' else [('', [])]
@@ -156,7 +156,9 @@ def one(t, tries=1):
     code, sec = run([S(x) for x in t['cmd']], S(t['cwd']), {k: S(v) for k, v in t['env'].items()}, t['timeout'], log)
     out = text(log, 200000); r = judge(t['kind'], code, out)
     if t['will_fail'] and r in ('pass', 'fail'): r = {'pass': 'fail', 'fail': 'pass'}[r]
-    os.remove(log); shutil.rmtree(host(d), ignore_errors=True)
+    try: os.remove(log)
+    except OSError: pass          # a process that is still running has it open
+    shutil.rmtree(host(d), ignore_errors=True)
     with lock:
         done += 1
         if done % 200 == 0: print(done, flush=True)
