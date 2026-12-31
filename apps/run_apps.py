@@ -189,6 +189,7 @@ def one(t, tries=1):
     S = lambda s: s.replace('{T}', WT).replace('{TS}', WT.replace('\\', '/')).replace('{tmp}', d).replace('{python}', os.environ.get('WINE_PYTHON', 'python') if WINE else sys.executable)
     log = os.path.join(OUT, f'log_{t["n"]}.tmp')
     if WINE: os.makedirs(host(S(t['cwd'])), exist_ok=True)      # empty directories are not in the bundle
+    if WINE and t['kind'] == 'taef': t = {**t, 'cmd': t['cmd'] + ['/inproc']}      # the separate test host needs RPC functions that Wine does not have
     code, sec = run([S(x) for x in t['cmd']], S(t['cwd']), {k: S(v) for k, v in t['env'].items()}, t['timeout'], log)
     out = text(log, 200000); r = judge(t['kind'], code, out)
     if t['will_fail'] and r in ('pass', 'fail'): r = {'pass': 'fail', 'fail': 'pass'}[r]
