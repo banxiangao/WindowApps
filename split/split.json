@@ -9,5 +9,5 @@
 {"id":"cpp-ipc","files":["test/**/*.cpp"]},
 {"id":"kyty","clang":true,"files":["tests/*.cpp"]},
 {"id":"winsparkle","files":["tests/**/*.cpp"]},
-{"id":"minizip-ng","cxxflags":"/std:c++17","files":["test/**/*.cc","test/**/*.cpp"]}
+{"id":"minizip-ng","exes":["build/test/gtest_minizip.exe"],"cxxflags":"/std:c++17","files":["test/**/*.cc","test/**/*.cpp"]}
 ]

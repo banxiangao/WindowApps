@@ -10,7 +10,7 @@ def rw(*a):
     for i in range(0, len(F), 60):
         p = subprocess.run([sys.executable, H + '/split/rewrite.py', *a, *F[i:i + 60]], capture_output=True, text=True); print(p.stdout.strip(), p.stderr[-1500:], flush=True); n += sum(map(int, re.findall(r'REVERTED (\d+)', p.stdout)))
     return n
-exes = lambda: [e for t in app['tests'] if t['kind'] in ('gtest', 'auto') for e in glob.glob(os.path.join(T, t['glob']), recursive=True)]
+exes = lambda: [e for g in c.get('exes') or [t['glob'] for t in app['tests'] if t['kind'] in ('gtest', 'auto')] for e in glob.glob(os.path.join(T, g), recursive=True)]
 rw('apply', H + '/split/fz.h')
 e = dict(os.environ)
 if not c.get('clang'): e['_CL_'] = '/GL- /Gy /bigobj ' + c.get('flags', '') + ' ' + e.get('_CL_', '')
