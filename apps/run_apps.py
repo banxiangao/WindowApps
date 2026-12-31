@@ -233,7 +233,8 @@ def fuzz_one(t):
         b = open(o, 'rb').read().split(b'\n'); b = [x for x in b if x[:1].isdigit()]; return int(b[-1].split(b'\t')[0]) if b else -1
     while nxt < N and bad < 40 and time.time() - t0 < limit:
         e['FZ_FROM'] = str(nxt); kw = {'start_new_session': True} if WINE else {'creationflags': 0x200}
-        p = subprocess.Popen((['wine'] if WINE else []) + [S(x) for x in t['cmd']] + [f'--gtest_repeat={N - nxt}'], cwd=host(S(t['cwd'])), env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        try: p = subprocess.Popen((['wine'] if WINE else []) + [S(x) for x in t['cmd']] + [f'--gtest_repeat={N - nxt}'], cwd=host(S(t['cwd'])), env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        except OSError as x: print('START', t['name'], x, flush=True); bad += 1; time.sleep(5); continue      # not enough memory for another program (Kyty reserves a lot)
         size, since, code = os.path.getsize(o), time.time(), None
         while code is None:
             try: code = p.wait(0.5)
