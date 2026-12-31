@@ -37,7 +37,7 @@ jobs:
         env: {WINEDEBUG: "-all", WORKERS: "4", MAX_SECONDS: "3000", DISPLAY: ":77"}
         run: |
           export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix WINE_PYTHON="Z:$PWD/py/python.exe"; T=$PWD/d/a/WindowApps/WindowApps/target
-          mkdir -p "$T" out; unzip -q bundle/bundle.zip -d "$T"; rm -r bundle
+          mkdir -p "$T" out; unzip -q -o bundle/bundle.zip -d "$T"; rm -r bundle
           Xvfb :77 -screen 0 1280x1024x24 >/dev/null 2>&1 & sleep 2
           WINEDLLOVERRIDES='mscoree,mshtml=' wineboot -i >/dev/null 2>&1; wineserver -w; ln -sfn $PWD/d $WINEPREFIX/dosdevices/d:; wine --version | tee out/version.txt
           wineserver -p; wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1 </dev/null

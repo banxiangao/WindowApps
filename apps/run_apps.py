@@ -103,7 +103,7 @@ def cases(kind, base, cwd, env):
     return [('', [])]
 
 def collect(app):
-    tests, dirs = [], set()
+    tests, dirs, ready = [], set(), set()
     W = lambda s: s.replace('{T}', T)
     for g in app['tests']:
         env = {k: W(v) for k, v in g.get('env', {}).items()}; pre, args = g.get('pre', []), [W(a) for a in g.get('args', [])]; found = []
@@ -121,7 +121,9 @@ def collect(app):
         for name, cmd, cwd, ev, wf, exp in found:
             ex = shutil.which(cmd[0]) or cmd[0]; cmd = [ex] + cmd[1:]
             for x in [os.path.normpath(y) for y in cmd]:
-                if x.lower().startswith(T.lower()) and os.path.isfile(x): dirs.add(os.path.dirname(x))
+                if x.lower().startswith(T.lower()) and os.path.isfile(x):
+                    dirs.add(os.path.dirname(x))
+                    if x.lower().endswith('.exe') and x.lower() not in ready: ready.add(x.lower()); add_dlls(x)
             base = cmd + pre + args; kind = g['kind'] if g['kind'] not in ('auto', 'ctest') else (detect(cmd + pre, cwd, ev) if exp else 'exe')
             cs = cases(kind, base, cwd, ev) if exp and kind != 'exe' else [('', [])]
             print(f'{name}: {kind}, {len(cs)} tests', flush=True)
@@ -132,6 +134,37 @@ def collect(app):
     s = re.sub(re.escape(json.dumps(T.replace('\\', '/'))[1:-1]), '{TS}', s, flags=re.I)
     return json.loads(s), dirs
 
+def imports(f):
+    """names of the DLLs a PE file imports (normal and delay-loaded)"""
+    try:
+        b = open(f, 'rb').read(); u = lambda o, n=4: int.from_bytes(b[o:o + n], 'little')
+        pe = u(60); ns, oh = u(pe + 6, 2), pe + 24; dd = oh + (112 if u(oh, 2) == 0x20b else 96); sec = oh + u(pe + 20, 2)
+        S = [(u(sec + 40 * i + 12), max(u(sec + 40 * i + 8), u(sec + 40 * i + 16)), u(sec + 40 * i + 20)) for i in range(ns)]
+        off = lambda r: next((r - v + p for v, n, p in S if v <= r < v + n), None); r = set()
+        for k, size, at in ((1, 20, 12), (13, 32, 4)):
+            o = off(u(dd + 8 * k)) if u(dd + 8 * k) else None
+            while o and u(o + at):
+                q = off(u(o + at)); r.add(b[q:b.index(0, q)].decode('ascii', 'replace').lower()); o += size
+        return r
+    except Exception as x: print('imports', f, x); return set()
+
+def add_dlls(exe):
+    """copies the DLLs that Windows finds through PATH, and the MFC ones from System32, next to the program, so that it also starts elsewhere"""
+    d = os.path.dirname(exe); todo, seen, win = [exe], set(), os.environ['SystemRoot'].lower()
+    path = [p for p in os.environ['PATH'].split(';') if p and not p.lower().startswith(win)]
+    while todo:
+        for n in imports(todo.pop()) - seen:
+            seen.add(n); here = os.path.join(d, n)
+            if os.path.isfile(here): todo.append(here); continue
+            sysf = os.path.join(win, 'system32', n)
+            src = sysf if re.match(r'(mfc|vcomp|vcamp)\d', n) and os.path.isfile(sysf) else None if os.path.isfile(sysf) else next((os.path.join(p, n) for p in path if os.path.isfile(os.path.join(p, n))), None)
+            if not src: continue
+            print('copied', src, '->', d); shutil.copy(src, here); todo.append(here)
+            if n == 'qt6core.dll':
+                for x in ('platforms', 'tls', 'styles', 'imageformats', 'iconengines', 'sqldrivers'):
+                    q = os.path.join(os.path.dirname(os.path.dirname(src)), 'plugins', x)
+                    if os.path.isdir(q): shutil.copytree(q, os.path.join(d, x), dirs_exist_ok=True)
+
 def pack(app, dirs):
     skip = ('.obj', '.pdb', '.ilk', '.lib', '.exp', '.iobj', '.ipdb', '.tlog', '.pch', '.idb', '.a', '.o', '.lastbuildstate', '.recipe', '.ninja', '.ninja_deps', '.ninja_log')
     files = set()
@@ -141,6 +174,7 @@ def pack(app, dirs):
             for a, ds, fs in os.walk(q):
                 ds[:] = [d for d in ds if d not in ('.git', '_t', 'CMakeFiles') and not d.endswith('.dir')]
                 files |= {os.path.join(a, f) for f in fs if not f.lower().endswith(skip)}
+    files = {os.path.normcase(os.path.normpath(f)): os.path.normpath(f) for f in files}.values()      # one entry for each file
     files = {f for f in files if not any(fnmatch.fnmatch(os.path.relpath(f, T).replace('\\', '/').lower(), x.lower()) for x in app.get('exclude', []))}
     with zipfile.ZipFile(os.path.join(OUT, 'bundle.zip'), 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for f in sorted(files): z.write(f, os.path.relpath(f, T))
@@ -154,6 +188,7 @@ def one(t, tries=1):
     d = f'{WT}\\_t\\{t["n"]}_{tries}'; os.makedirs(host(d), exist_ok=True)
     S = lambda s: s.replace('{T}', WT).replace('{TS}', WT.replace('\\', '/')).replace('{tmp}', d).replace('{python}', os.environ.get('WINE_PYTHON', 'python') if WINE else sys.executable)
     log = os.path.join(OUT, f'log_{t["n"]}.tmp')
+    if WINE: os.makedirs(host(S(t['cwd'])), exist_ok=True)      # empty directories are not in the bundle
     code, sec = run([S(x) for x in t['cmd']], S(t['cwd']), {k: S(v) for k, v in t['env'].items()}, t['timeout'], log)
     out = text(log, 200000); r = judge(t['kind'], code, out)
     if t['will_fail'] and r in ('pass', 'fail'): r = {'pass': 'fail', 'fail': 'pass'}[r]
