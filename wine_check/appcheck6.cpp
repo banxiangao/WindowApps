@@ -40,5 +40,9 @@ int main() {
     }
     const char *srv[] = {"80", "0", "65535", "65536", "65616", "-1", "+80", " 80", "80 ", "080", "0x50", "80x", "", "http", "HTTP", "no-such-service", "99999999999"};
     for (const char *t : srv) { out(string("srv.") + t, ask("127.0.0.1", t, AF_INET, 0, false)); out(string("srv.") + t + ".numeric", ask("127.0.0.1", t, AF_INET, AI_NUMERICSERV, false)); out(string("srv.") + t + ".passive", ask(0, t, AF_INET, AI_PASSIVE, false)); }
+    for (int fl : {0, (int)AI_NUMERICHOST}) { string x = fl ? ".numeric" : "";
+        for (const char *t : {"::1", "1::2", "::ffff:1.2.3.4", "::ffff:1.2.3.04", "fe80::1%lo"}) { out(string("fam.") + t + ".inet" + x, ask(t, 0, AF_INET, fl, false)); out(string("famw.") + t + ".inet" + x, ask(t, 0, AF_INET, fl, true)); out(string("fam.") + t + ".inet6" + x, ask(t, 0, AF_INET6, fl, false)); }
+        for (const char *t : {"10.1.2.3", "127.0.0.1", "10.1"}) { out(string("fam.") + t + ".inet6" + x, ask(t, 0, AF_INET6, fl, false)); out(string("famw.") + t + ".inet6" + x, ask(t, 0, AF_INET6, fl, true)); out(string("fam.") + t + ".inet6.v4mapped" + x, ask(t, 0, AF_INET6, fl | AI_V4MAPPED, false)); } }
+    for (const char *t : {"http", "HTTP", "Http", "https", "HTTPS", "ftp", "FTP", "smtp", "domain", "DOMAIN", "www", "WWW", "www-http"}) { servent *s = getservbyname(t, "tcp"); out(string("name.") + t, (s ? "getservbyname " + N(ntohs(s->s_port)) : string("getservbyname null")) + ", getaddrinfo " + ask("127.0.0.1", t, AF_INET, 0, false) + ", GetAddrInfoW " + ask("127.0.0.1", t, AF_INET, 0, true)); }
     return 0;
 }
