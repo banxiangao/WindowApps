@@ -6,6 +6,7 @@ on:
       ids: {description: "ids from split/split.json, separated by spaces", required: true}
       seconds: {description: "seconds per unit", default: "15"}
       units: {description: "largest number of units per project", default: "320"}
+      workers: {description: "units at the same time (1 for programs that allow only one instance)", default: "4"}
       versions: {description: "package versions of wine-devel", default: "11.19~noble-1 12.0~rc3~noble-1"}
 permissions: {contents: read, actions: read}
 jobs:
@@ -46,7 +47,7 @@ jobs:
         run: |
           python -I harness\split\units.py target "$env:WindowsSdkDir\lib\$env:WindowsSDKLibVersion\um\x64" "$env:OUT\units" 2>&1 | Tee-Object -FilePath "$env:OUT\units.log"
       - name: Fuzz
-        env: {FUZZ: "${{ inputs.seconds }}", MAX_UNITS: "${{ inputs.units }}"}
+        env: {WORKERS: "${{ inputs.workers }}", FUZZ: "${{ inputs.seconds }}", MAX_UNITS: "${{ inputs.units }}"}
         run: |
           $env:UNITS = "$env:OUT\units.tsv"
           python harness\apps\run_apps.py windows harness\apps\apps.json ${{ matrix.app.id }} target $env:OUT 2>&1 | Tee-Object -FilePath "$env:OUT\fuzz.log"
@@ -62,7 +63,7 @@ jobs:
     if: always() && needs.setup.result == 'success'
     name: wine ${{ matrix.app.id }} ${{ matrix.v.tag }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy: {fail-fast: false, matrix: {app: "${{ fromJSON(needs.setup.outputs.matrix) }}", v: "${{ fromJSON(needs.setup.outputs.vers) }}"}}
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +78,7 @@ jobs:
           for k in 1 2 3; do timeout 120 sudo apt-get -qq update && break; done; V='${{ matrix.v.ver }}'
           timeout 900 sudo apt-get -qq install -y --no-install-recommends xvfb wine-devel=$V wine-devel-amd64=$V wine-devel-i386=$V > apt.log 2>&1 || { tail -30 apt.log; exit 1; }
       - name: Fuzz
-        env: {WINEDEBUG: "-all", WORKERS: "4", FUZZ: "${{ inputs.seconds }}", DISPLAY: ":77"}
+        env: {WINEDEBUG: "-all", WORKERS: "${{ inputs.workers }}", FUZZ: "${{ inputs.seconds }}", DISPLAY: ":77"}
         run: |
           export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix; T=$PWD/d/a/WindowApps/WindowApps/target
           mkdir -p "$T" out; unzip -q -o bundle/bundle.zip -d "$T"; rm -r bundle

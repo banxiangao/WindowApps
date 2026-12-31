@@ -277,5 +277,5 @@ else:
         m = int(os.environ.get('MAX_UNITS', 0)); tests = tests[::-(-len(tests) // m)] if m and len(tests) > m else tests; json.dump(tests, open(os.path.join(T, '_tests.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     pack(app, dirs)       # before the run: the tests may change files
     if os.environ.get('FUZZ'):
-        fuzz_all(tests, 4); os.environ['FUZZ_TAG'] = 'b'; fuzz_all(tests, 4)      # twice: what differs here is not Wine's fault
+        k = int(os.environ.get('WORKERS') or 4); fuzz_all(tests, k); os.environ['FUZZ_TAG'] = 'b'; fuzz_all(tests, k)      # twice: what differs here is not Wine's fault
     else: run_all(tests, 4)
