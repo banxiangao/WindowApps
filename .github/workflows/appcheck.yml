@@ -12,7 +12,8 @@ jobs:
           for /f "delims=" %%i in ('dir /s /b "C:\Program Files\Microsoft Visual Studio\vcvars64.bat"') do call "%%i" > nul
           mkdir out
           cd out
-          cl /nologo /std:c++20 /EHsc /MT /utf-8 /D_CRT_SECURE_NO_WARNINGS ..\wine_check\${{ inputs.prog }}.cpp /Fe:check.exe || exit /b 1
+          set M=& if exist ..\wine_check\${{ inputs.prog }}.manifest set M=/link /MANIFEST:EMBED /MANIFESTINPUT:..\wine_check\${{ inputs.prog }}.manifest
+          cl /nologo /std:c++20 /EHsc /MT /utf-8 /D_CRT_SECURE_NO_WARNINGS ..\wine_check\${{ inputs.prog }}.cpp /Fe:check.exe %M% || exit /b 1
           del *.obj
           check.exe C:\appcheck > windows.tsv
           echo exit %ERRORLEVEL%
