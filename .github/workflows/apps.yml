@@ -1,0 +1,52 @@
+# Builds the chosen projects and runs their tests on Windows, every test in its own process; also packs the built tests for Wine.
+name: apps
+on:
+  workflow_dispatch:
+    inputs:
+      ids: {description: "ids from apps/apps.json, separated by spaces; empty: all", default: ""}
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs: {matrix: "${{ steps.m.outputs.matrix }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env: {IDS: "${{ inputs.ids }}"}
+        run: echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(($w|length)==0 or (.id as $x|$w|index($x)))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),qt:(.qt//""),qt_modules:(.qt_modules//""),toolset:(.toolset//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
+  app:
+    needs: setup
+    name: ${{ matrix.app.id }}
+    runs-on: ${{ matrix.app.runs_on }}
+    timeout-minutes: 350
+    strategy: {fail-fast: false, max-parallel: 20, matrix: {app: "${{ fromJSON(needs.setup.outputs.matrix) }}"}}
+    env: {OUT: "${{ github.workspace }}\\out", PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ matrix.app.repo }}", ref: "${{ matrix.app.ref }}", path: target, submodules: "${{ matrix.app.submodules }}", fetch-depth: "${{ matrix.app.fetch_depth }}", persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64, toolset: "${{ matrix.app.toolset }}"}
+      - if: matrix.app.qt != ''
+        uses: jurplel/install-qt-action@v4
+        with: {version: "${{ matrix.app.qt }}", arch: win64_msvc2022_64, modules: "${{ matrix.app.qt_modules }}", cache: true}
+      - name: Build
+        continue-on-error: true
+        shell: cmd
+        working-directory: target
+        run: |
+          md %OUT%
+          call ..\harness\apps\build\${{ matrix.app.id }}.cmd > %OUT%\build.log 2>&1
+          set CODE=%ERRORLEVEL%
+          powershell -NoProfile -Command "Get-Content $env:OUT\build.log -Tail 60"
+          exit /b %CODE%
+      - name: Test
+        run: python harness\apps\run_apps.py windows harness\apps\apps.json ${{ matrix.app.id }} target $env:OUT 2>&1 | Tee-Object -FilePath "$env:OUT\test.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "bundle-${{ matrix.app.id }}", path: out/bundle.zip, retention-days: 7, compression-level: 0, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "results-${{ matrix.app.id }}", path: "out/*.log\nout/*.jsonl", retention-days: 30}
