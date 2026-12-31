@@ -1,5 +1,7 @@
-// LCMapStringEx to full width: letters followed by combining characters. Prints TSV: function, input, answer.   usage: wmcheck3.exe
+// Follow-up questions: LCMapStringEx to full width with combining characters, UNC paths, file URLs. Prints TSV: function, input, answer.   usage: wmcheck3.exe
 #include <windows.h>
+#include <shlwapi.h>
+#pragma comment(lib, "shlwapi")
 #include <cstdio>
 #include <string>
 using std::string; using std::wstring;
@@ -12,5 +14,13 @@ int main()
 			wchar_t b[64]; int need = LCMapStringEx(L"en-US", f, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr, 0), n = LCMapStringEx(L"en-US", f, s.data(), (int)s.size(), b, 64, nullptr, nullptr, 0);
 			printf("LCMapStringEx\t%s %s\tsize %d, %s\n", f == LCMAP_FULLWIDTH ? "FULLWIDTH" : f == LCMAP_HALFWIDTH ? "HALFWIDTH" : f == LCMAP_HIRAGANA ? "HIRAGANA" : f == LCMAP_KATAKANA ? "KATAKANA" : "UPPERCASE", hex(s).c_str(), need, hex(wstring(b, n)).c_str());
 		}
+	for (auto p : { L"\\\\s\\h", L"\\\\s\\h\\", L"\\\\s\\h\\f", L"\\\\s\\\\h", L"\\\\s\\\\\\h", L"\\\\s\\\\h\\f", L"\\\\s\\h\\\\f", L"\\\\s//h", L"\\\\s", L"\\\\s\\", L"\\\\?\\C:\\f", L"\\\\?\\C:\\\\f", L"\\\\.\\C:\\f", L"\\\\s\\h\\..", L"\\\\s\\h\\..\\f", L"\\\\s\\..\\f", L"C:\\\\f" })
+	{
+		wchar_t b[600], *f = nullptr; DWORD n = GetFullPathNameW(p, 600, b, &f); printf("GetFullPathName\t%ls\t%lu %ls file %ls\n", p, n, b, f ? f : L"none");
+	}
+	for (auto u : { L"file://srv/", L"file://srv", L"file://srv/sh/", L"file:\\", L"file:///c:/a.html#top", L"file:///c:/a.HTM#top", L"file:///c:/a.hTmL#top", L"file:///c:/a.txt#top", L"file:///c:/a#top", L"file:///c:/a.xhtml#top", L"file:///c:/a.txt#x?q=1", L"file:///c:/a.txt?q#x" })
+	{
+		wchar_t b[600] = L"(unchanged)"; DWORD n = 600; HRESULT hr = PathCreateFromUrlW(u, b, &n, 0); printf("PathCreateFromUrl\t%ls\t%08lx %lu %ls\n", u, (unsigned long)hr, n, b);
+	}
 	return 0;
 }
