@@ -1,0 +1,88 @@
+# Splits projects into their smallest test units (split/), fuzzes each unit on Windows and then, with the same seeds, under Wine.
+name: split
+on:
+  workflow_dispatch:
+    inputs:
+      ids: {description: "ids from split/split.json, separated by spaces", required: true}
+      seconds: {description: "seconds per unit", default: "15"}
+      units: {description: "largest number of units per project", default: "320"}
+      versions: {description: "package versions of wine-devel", default: "11.19~noble-1 12.0~rc3~noble-1"}
+permissions: {contents: read, actions: read}
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs: {matrix: "${{ steps.m.outputs.matrix }}", vers: "${{ steps.m.outputs.vers }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env: {IDS: "${{ inputs.ids }}", VERS: "${{ inputs.versions }}"}
+        run: |
+          echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(.id as $x|$w|index($x))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),toolset:(.toolset//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
+          echo "vers=$(jq -nc --arg v "$VERS" '[$v|split(" ")[]|select(.!="")|{ver:.,tag:(split("~noble")[0]|gsub("~";"-"))}]')" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: setup
+    name: windows ${{ matrix.app.id }}
+    runs-on: ${{ matrix.app.runs_on }}
+    timeout-minutes: 350
+    strategy: {fail-fast: false, matrix: {app: "${{ fromJSON(needs.setup.outputs.matrix) }}"}}
+    env: {OUT: "${{ github.workspace }}\\out", PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/checkout@v4
+        with: {repository: "${{ matrix.app.repo }}", ref: "${{ matrix.app.ref }}", path: target, submodules: "${{ matrix.app.submodules }}", fetch-depth: "${{ matrix.app.fetch_depth }}", persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: {arch: x64, toolset: "${{ matrix.app.toolset }}"}
+      - name: Rewrite and build
+        run: |
+          python harness\split\build.py harness ${{ matrix.app.id }} target $env:OUT 2>&1 | Tee-Object -FilePath "$env:OUT\rewrite.log"
+          exit $LASTEXITCODE
+      - name: Units
+        run: |
+          python -I harness\split\units.py target "$env:WindowsSdkDir\lib\$env:WindowsSDKLibVersion\um\x64" "$env:OUT\units" 2>&1 | Tee-Object -FilePath "$env:OUT\units.log"
+      - name: Fuzz
+        env: {FUZZ: "${{ inputs.seconds }}", MAX_UNITS: "${{ inputs.units }}"}
+        run: |
+          $env:UNITS = "$env:OUT\units.tsv"
+          python harness\apps\run_apps.py windows harness\apps\apps.json ${{ matrix.app.id }} target $env:OUT 2>&1 | Tee-Object -FilePath "$env:OUT\fuzz.log"
+          Copy-Item target\_tests.json $env:OUT\tests.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "fuzzbundle-${{ matrix.app.id }}", path: out/bundle.zip, retention-days: 14, compression-level: 0, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "fuzz-windows-${{ matrix.app.id }}", path: "out\n!out/bundle.zip\n!out/list.tmp", retention-days: 30}
+  wine:
+    needs: [setup, windows]
+    if: always() && needs.setup.result == 'success'
+    name: wine ${{ matrix.app.id }} ${{ matrix.v.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy: {fail-fast: false, matrix: {app: "${{ fromJSON(needs.setup.outputs.matrix) }}", v: "${{ fromJSON(needs.setup.outputs.vers) }}"}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/download-artifact@v4
+        with: {name: "fuzzbundle-${{ matrix.app.id }}", path: bundle}
+      - name: Wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          for k in 1 2 3; do timeout 120 sudo apt-get -qq update && break; done; V='${{ matrix.v.ver }}'
+          timeout 900 sudo apt-get -qq install -y --no-install-recommends xvfb wine-devel=$V wine-devel-amd64=$V wine-devel-i386=$V > apt.log 2>&1 || { tail -30 apt.log; exit 1; }
+      - name: Fuzz
+        env: {WINEDEBUG: "-all", WORKERS: "4", FUZZ: "${{ inputs.seconds }}", DISPLAY: ":77"}
+        run: |
+          export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix; T=$PWD/d/a/WindowApps/WindowApps/target
+          mkdir -p "$T" out; unzip -q -o bundle/bundle.zip -d "$T"; rm -r bundle
+          Xvfb :77 -screen 0 1280x1024x24 >/dev/null 2>&1 & sleep 2
+          WINEDLLOVERRIDES='mscoree,mshtml=' wineboot -i >/dev/null 2>&1; wineserver -w; ln -sfn $PWD/d $WINEPREFIX/dosdevices/d:; wine --version | tee out/version.txt
+          wineserver -p; wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1 </dev/null
+          export FUZZ=$((FUZZ * 5 / 3)); python3 harness/apps/run_apps.py wine "$T" "$PWD/d" "$PWD/out" > out/fuzz.log 2>&1 </dev/null || true
+          tail -5 out/fuzz.log; wineserver -k || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "fuzz-wine-${{ matrix.v.tag }}-${{ matrix.app.id }}", path: "out", retention-days: 30}

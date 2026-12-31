@@ -217,14 +217,62 @@ def run_all(tests, workers):
     for r in res.values(): c[r['result']] = c.get(r['result'], 0) + 1
     print(f'RESULT {len(res)} tests:', ', '.join(f'{k} {v}' for k, v in sorted(c.items())), f'({time.time() - t0:.0f} s)', flush=True)
 
+# ---- fuzzing (tests rewritten for split/fz.h): FUZZ = seconds per test ----
+def fuzz_one(t):
+    """runs one test again and again with changed literals; seeds are the same everywhere -> lines "seed, what was changed, recorded values" """
+    limit, N, t0 = float(os.environ['FUZZ']), int(os.environ.get('FUZZ_SEEDS', 1500)), time.time(); d = f'{WT}\\_t\\f{t["n"]}'; shutil.rmtree(host(d), ignore_errors=True); os.makedirs(host(d), exist_ok=True)
+    S = lambda s: s.replace('{T}', WT).replace('{TS}', WT.replace('\\', '/')).replace('{tmp}', d); o = os.path.join(OUT, 'fuzz', f'{t["n"]}{os.environ.get("FUZZ_TAG", "")}.tsv'); os.makedirs(os.path.dirname(o), exist_ok=True); open(o, 'wb').close()
+    e = dict(os.environ); env = {k: S(v) for k, v in t['env'].items()}; env.update({'FZ_OUT': ('Z:' + o.replace('/', '\\')) if WINE else o, 'TEMP': d, 'TMP': d})
+    for k, v in env.items():
+        if k == 'PATH+':
+            if WINE: e['WINEPATH'] = v
+            else: e['PATH'] = v + ';' + e['PATH']
+        else: e[k] = v
+    os.makedirs(host(S(t['cwd'])), exist_ok=True); nxt = bad = 0
+    def last():
+        b = open(o, 'rb').read().split(b'\n'); b = [x for x in b if x[:1].isdigit()]; return int(b[-1].split(b'\t')[0]) if b else -1
+    while nxt < N and bad < 40 and time.time() - t0 < limit:
+        e['FZ_FROM'] = str(nxt); kw = {'start_new_session': True} if WINE else {'creationflags': 0x200}
+        p = subprocess.Popen((['wine'] if WINE else []) + [S(x) for x in t['cmd']] + [f'--gtest_repeat={N - nxt}'], cwd=host(S(t['cwd'])), env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        size, since, code = os.path.getsize(o), time.time(), None
+        while code is None:
+            try: code = p.wait(0.5)
+            except subprocess.TimeoutExpired:
+                z = os.path.getsize(o)
+                if z != size: size, since = z, time.time()
+                full = time.time() - t0 > limit; hang = time.time() - since > 15
+                if full or hang:
+                    if WINE:
+                        try: os.killpg(p.pid, signal.SIGKILL)
+                        except ProcessLookupError: pass
+                    else: subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True)
+                    p.wait(); code = 'hang' if hang else 'time'
+        l = max(last(), nxt - 1)
+        if code == 'time' or l >= N - 1: break
+        with open(o, 'ab') as fh: fh.write(f'\n{l + 1}\t\t{"HANG" if code == "hang" else "CRASH %s" % (code & 0xffffffff)}\n'.encode())
+        nxt = l + 2; bad += 1
+    shutil.rmtree(host(d), ignore_errors=True); return t['n'], last() + 1, bad, round(time.time() - t0, 1)
+
+def fuzz_all(tests, workers):
+    t0 = time.time()
+    with cf.ThreadPoolExecutor(workers) as ex, open(os.path.join(OUT, 'fuzz.tsv'), 'w') as fh:
+        for (n, k, bad, sec), t in zip(ex.map(fuzz_one, tests), tests): fh.write(f'{n}\t{t["name"]}\t{k}\t{bad}\t{sec}\n'); fh.flush()
+    print(f'FUZZ {len(tests)} tests, {time.time() - t0:.0f} s', flush=True)
+
 if WINE:
     tests = json.load(open(os.path.join(T, '_tests.json'), encoding='utf-8'))
     if len(sys.argv) > 5: k, n = map(int, sys.argv[5].split('/')); tests = tests[k::n]
-    run_all(tests, int(os.environ.get('WORKERS', 6)))
+    (fuzz_all if os.environ.get('FUZZ') else run_all)(tests, int(os.environ.get('WORKERS', 6)))
 else:
     app = next(a for a in json.load(open(sys.argv[2], encoding='utf-8')) if a['id'] == sys.argv[3])
     os.makedirs(T + '\\_t\\list', exist_ok=True)
     tests, dirs = collect(app); json.dump(tests, open(os.path.join(T, '_tests.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     if not tests: sys.exit('no tests found')
+    if os.environ.get('UNITS'):       # only the tests that can reach Win32 functions
+        U = {l.split('\t')[0]: int(l.split('\t')[3]) for l in open(os.environ['UNITS'], encoding='utf-8').read().split('\n')[1:] if l}; key = lambda t: re.sub(r'^(?:\w+/)*(\w+)(?:/\w+)?\.(\w+).*$', r'\1_\2', t['name'].split(' ')[-1])
+        full = json.load(open(os.path.join(T, '_tests.json'), encoding='utf-8')); tests = [t for t in tests if t['kind'] == 'gtest' and U.get(key(t), 0)]; print(len(full), 'tests,', len(tests), 'can reach Win32 functions')
+        m = int(os.environ.get('MAX_UNITS', 0)); tests = tests[::-(-len(tests) // m)] if m and len(tests) > m else tests; json.dump(tests, open(os.path.join(T, '_tests.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     pack(app, dirs)       # before the run: the tests may change files
-    run_all(tests, 4)
+    if os.environ.get('FUZZ'):
+        fuzz_all(tests, 4); os.environ['FUZZ_TAG'] = 'b'; fuzz_all(tests, 4)      # twice: what differs here is not Wine's fault
+    else: run_all(tests, 4)
