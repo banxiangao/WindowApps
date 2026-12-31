@@ -39,7 +39,9 @@ def load(b):
         o = ps + i * ss; s = struct.unpack_from('<i', b, o + 12)[0] if big else struct.unpack_from('<h', b, o + 12)[0]; cl, aux = b[o + ss - 2], b[o + ss - 1]; m = nm(o)
         if s > 0:
             if cl == 2: DEF.setdefault(m, base + s - 1); names[i] = m
-            else: names[i] = base + s - 1
+            else:
+                names[i] = base + s - 1
+                if '_Test@' in m: DEF.setdefault(m, base + s - 1)      # clang: tests in an unnamed namespace are local symbols
         else:
             names[i] = m
             if cl == 105 and aux: weak = u32(b, o + ss); names[i] = ('weak', m, weak)
