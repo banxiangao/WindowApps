@@ -17,7 +17,7 @@ jobs:
       - id: m
         env: {IDS: "${{ inputs.ids }}", VERS: "${{ inputs.versions }}"}
         run: |
-          echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(.id as $x|$w|index($x))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),toolset:(.toolset//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(.id as $x|$w|index($x))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),toolset:(.toolset//""),qt:(.qt//""),qt_modules:(.qt_modules//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
           echo "vers=$(jq -nc --arg v "$VERS" '[$v|split(" ")[]|select(.!="")|{ver:.,tag:(split("~noble")[0]|gsub("~";"-"))}]')" >> "$GITHUB_OUTPUT"
   windows:
     needs: setup
@@ -35,6 +35,9 @@ jobs:
         with: {python-version: "3.12"}
       - uses: ilammy/msvc-dev-cmd@v1
         with: {arch: x64, toolset: "${{ matrix.app.toolset }}"}
+      - if: matrix.app.qt != ''
+        uses: jurplel/install-qt-action@v4
+        with: {version: "${{ matrix.app.qt }}", arch: win64_msvc2022_64, modules: "${{ matrix.app.qt_modules }}", cache: true}
       - name: Rewrite and build
         run: |
           python harness\split\build.py harness ${{ matrix.app.id }} target $env:OUT 2>&1 | Tee-Object -FilePath "$env:OUT\rewrite.log"

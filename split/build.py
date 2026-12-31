@@ -14,6 +14,7 @@ exes = lambda: [e for t in app['tests'] if t['kind'] in ('gtest', 'auto') for e 
 rw('apply', H + '/split/fz.h')
 e = dict(os.environ)
 if not c.get('clang'): e['_CL_'] = '/GL- /Gy /bigobj ' + c.get('flags', '') + ' ' + e.get('_CL_', '')
+if c.get('cxxflags'): e['CXXFLAGS'] = c['cxxflags']   # read by CMake, for C++ files only
 e.pop('PSMODULEPATH', None)   # Windows PowerShell must not see the modules of PowerShell 7
 for k, level in enumerate((1, 1, 1, 2, 2, 3, 3, 0)):
     for x in exes(): os.remove(x)
