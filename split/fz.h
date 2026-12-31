@@ -1,6 +1,8 @@
 // Turns a GoogleTest test into a fuzz unit: FZ(literal) gives a changed literal, fz::v(x) records a value that the test checks.
 // Run: program --gtest_filter=Suite.Name --gtest_repeat=N with FZ_OUT=file and FZ_FROM=first seed. Seed 0 changes nothing. Without FZ_OUT the tests behave as before.
 #pragma once
+#pragma warning(push, 1)
+#pragma warning(disable : 4996 4702 4127 4244 4800 4018 4146)
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
@@ -68,11 +70,12 @@ template <class T> decltype(auto) v(T &&x) { { KeepError k; State &z = st(); if 
 namespace fz {
 class Listener : public testing::EmptyTestEventListener {
     void OnTestIterationStart(const testing::UnitTest &, int i) override { State &z = st(); std::lock_guard<std::recursive_mutex> g(z.m); z.seed = z.from + (uint32_t)i; z.cache.clear(); z.log.clear(); z.changed.clear(); z.on = true; }
-    void OnTestPartResult(const testing::TestPartResult &r) override { State &z = st(); std::lock_guard<std::recursive_mutex> g(z.m); if (r.passed() || r.skipped() || z.log.size() > 8000) return; char b[60]; const char *m = r.message(); bool x = m && strstr(m, "exception"); snprintf(b, 60, "%s line %d | ", x ? "EXCEPTION" : "FAIL", r.line_number()); z.log += b; if (x) { esc(z.log, m, strnlen(m, 160)); z.log += " | "; } }
+    void OnTestPartResult(const testing::TestPartResult &r) override { State &z = st(); std::lock_guard<std::recursive_mutex> g(z.m); if (!r.failed() || z.log.size() > 8000) return; char b[60]; const char *m = r.message(); bool x = m && strstr(m, "exception"); snprintf(b, 60, "%s line %d | ", x ? "EXCEPTION" : "FAIL", r.line_number()); z.log += b; if (x) { esc(z.log, m, strnlen(m, 160)); z.log += " | "; } }
     void OnTestEnd(const testing::TestInfo &) override { State &z = st(); std::lock_guard<std::recursive_mutex> g(z.m); fprintf(z.f, "%u\t%s\t%s\n", z.seed, z.changed.c_str(), z.log.c_str()); fflush(z.f); z.on = false; }
 };
 inline bool start() { const char *o = getenv("FZ_OUT"); if (!o) return false; State &z = st(); if (z.f) return true; z.f = fopen(o, "ab"); if (!z.f) return false; if (const char *s = getenv("FZ_FROM")) z.from = (uint32_t)atoi(s); auto &l = testing::UnitTest::GetInstance()->listeners(); l.Append(new Listener); return true; }
 inline bool started = start();
 }
 #endif
+#pragma warning(pop)
 #define FZ(x) (::fz::lit(x))

@@ -2,7 +2,7 @@
 {"id":"sakura","files":["src/test/cpp/tests1/**/*.cpp"]},
 {"id":"tortoisegit","files":["test/UnitTests/*.cpp"]},
 {"id":"dosbox","files":["tests/*.cpp"]},
-{"id":"conemu","files":["src/**/*.cpp"]},
+{"id":"conemu","flags":"/std:c++17","files":["src/**/*.cpp"]},
 {"id":"proxifyre","files":["netlib-tests/*.cpp"]},
 {"id":"dokany","files":["tests/fstest/**/*.cpp"]},
 {"id":"aspia","files":["source/**/*unittest*.cc"]},
