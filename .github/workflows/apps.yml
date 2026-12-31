@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: m
         env: {IDS: "${{ inputs.ids }}"}
-        run: echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(($w|length)==0 or (.id as $x|$w|index($x)))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),qt:(.qt//""),qt_modules:(.qt_modules//""),toolset:(.toolset//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
+        run: echo "matrix=$(jq -c --arg i "$IDS" '($i|split(" ")|map(select(.!=""))) as $w | map(select(($w|length)==0 or (.id as $x|$w|index($x)))) | map({id,repo,ref,runs_on:(.runs_on//"windows-2025"),submodules:(.submodules//"false"),fetch_depth:(.fetch_depth//"1"),qt:(.qt//""),qt_modules:(.qt_modules//""),toolset:(.toolset//""),clone:(.clone//"")})' apps/apps.json)" >> "$GITHUB_OUTPUT"
   app:
     needs: setup
     name: ${{ matrix.app.id }}
@@ -23,8 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {path: harness}
-      - uses: actions/checkout@v4
+      - if: matrix.app.clone == ''
+        uses: actions/checkout@v4
         with: {repository: "${{ matrix.app.repo }}", ref: "${{ matrix.app.ref }}", path: target, submodules: "${{ matrix.app.submodules }}", fetch-depth: "${{ matrix.app.fetch_depth }}", persist-credentials: false}
+      - if: matrix.app.clone != ''
+        run: |
+          git init -q target; cd target
+          git fetch -q --depth 1 https://github.com/${{ matrix.app.repo }} ${{ matrix.app.ref }}
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - uses: ilammy/msvc-dev-cmd@v1

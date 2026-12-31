@@ -66,7 +66,7 @@ def judge(kind, code, out):
 
 # ---- finding the tests (Windows only) ----
 def ask(cmd, cwd, env, timeout=120):
-    f = os.path.join(OUT, 'list.tmp'); code, _ = run([x.replace('{tmp}', T + '\\_t\\list') for x in cmd], cwd, env, timeout, f); return code, text(f)
+    f = os.path.join(OUT, 'list.tmp'); code, _ = run([x.replace('{tmp}', T + '\\_t\\list').replace('{python}', sys.executable) for x in cmd], cwd, env, timeout, f); return code, text(f)
 
 def detect(base, cwd, env):
     _, h = ask(base + ['--help'], cwd, env, 60)

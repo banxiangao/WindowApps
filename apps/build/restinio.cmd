@@ -1,3 +1,4 @@
+set PATH=%PATH%;C:\Program Files\Git\usr\bin
 call gem install Mxx_ru
 call mxxruexternals
 cd dev

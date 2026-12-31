@@ -1,1 +1,1 @@
-msbuild renderdoc.sln -m -v:minimal -t:renderdoccmd -p:Configuration=Development -p:Platform=x64 -p:PlatformToolset=v143
+msbuild renderdoccmd\renderdoccmd.vcxproj -m -v:minimal -p:Configuration=Development -p:Platform=x64 -p:PlatformToolset=v143 -p:SolutionDir=%CD%\ || msbuild renderdoc.sln -m -v:minimal -p:Configuration=Development -p:Platform=x64 -p:PlatformToolset=v143
