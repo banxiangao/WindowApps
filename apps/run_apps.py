@@ -266,6 +266,9 @@ if WINE:
 else:
     app = next(a for a in json.load(open(sys.argv[2], encoding='utf-8')) if a['id'] == sys.argv[3])
     os.makedirs(T + '\\_t\\list', exist_ok=True)
+    if os.environ.get('UNITS'):       # projects that start their GoogleTest programs through ctest
+        x = next((x.get('exes') for x in json.load(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[2])), '..', 'split', 'split.json'), encoding='utf-8')) if x['id'] == app['id']), None)
+        if x: app['tests'] = [{'kind': 'gtest', 'glob': g, 'cwd': 'target'} for g in x]
     tests, dirs = collect(app); json.dump(tests, open(os.path.join(T, '_tests.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     if not tests: sys.exit('no tests found')
     if os.environ.get('UNITS'):       # only the tests that can reach Win32 functions
