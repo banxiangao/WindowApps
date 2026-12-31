@@ -12,7 +12,7 @@ def rw(*a):
     return n
 exes = lambda: [e for t in app['tests'] if t['kind'] in ('gtest', 'auto') for e in glob.glob(os.path.join(T, t['glob']), recursive=True)]
 rw('apply', H + '/split/fz.h')
-e = dict(os.environ); e['_CL_'] = '/GL- /Gy /bigobj ' + c.get('flags', '') + ' ' + e.get('_CL_', ''); e.pop('PSModulePath', None)   # Windows PowerShell must not see the modules of PowerShell 7
+e = dict(os.environ); e['_CL_'] = '/GL- /Gy /bigobj ' + c.get('flags', '') + ' ' + e.get('_CL_', ''); e.pop('PSMODULEPATH', None)   # Windows PowerShell must not see the modules of PowerShell 7
 for k, level in enumerate((1, 1, 1, 2, 2, 3, 3, 0)):
     for x in exes(): os.remove(x)
     log = os.path.join(OUT, f'build{k}.log'); t0 = time.time()
