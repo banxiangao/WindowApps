@@ -3,9 +3,11 @@
 {"id":"tortoisegit","files":["test/UnitTests/*.cpp"]},
 {"id":"dosbox","files":["tests/*.cpp"]},
 {"id":"conemu","flags":"/std:c++17","files":["src/**/*.cpp"]},
-{"id":"proxifyre","files":["netlib-tests/*.cpp"]},
+{"id":"proxifyre","files":["netlib-tests/*.cpp","netlib/test/**/*.cpp"]},
 {"id":"dokany","files":["tests/fstest/**/*.cpp"]},
 {"id":"aspia","files":["source/**/*unittest*.cc"]},
 {"id":"cpp-ipc","files":["test/**/*.cpp"]},
-{"id":"kyty","files":["tests/*.cpp"]}
+{"id":"kyty","clang":true,"files":["tests/*.cpp"]},
+{"id":"winsparkle","files":["tests/**/*.cpp"]},
+{"id":"minizip-ng","files":["test/**/*.cc","test/**/*.cpp"]}
 ]

@@ -222,7 +222,7 @@ def fuzz_one(t):
     """runs one test again and again with changed literals; seeds are the same everywhere -> lines "seed, what was changed, recorded values" """
     limit, N, t0 = float(os.environ['FUZZ']), int(os.environ.get('FUZZ_SEEDS', 1500)), time.time(); d = f'{WT}\\_t\\f{t["n"]}'; shutil.rmtree(host(d), ignore_errors=True); os.makedirs(host(d), exist_ok=True)
     S = lambda s: s.replace('{T}', WT).replace('{TS}', WT.replace('\\', '/')).replace('{tmp}', d); o = os.path.join(OUT, 'fuzz', f'{t["n"]}{os.environ.get("FUZZ_TAG", "")}.tsv'); os.makedirs(os.path.dirname(o), exist_ok=True); open(o, 'wb').close()
-    e = dict(os.environ); env = {k: S(v) for k, v in t['env'].items()}; env.update({'FZ_OUT': ('Z:' + o.replace('/', '\\')) if WINE else o, 'TEMP': d, 'TMP': d})
+    e = dict(os.environ); env = {k: S(v) for k, v in t['env'].items()}; env.update({'FZ_OUT': ('Z:' + o.replace('/', '\\')) if WINE else o, 'TEMP': WT + '\\_tmp', 'TMP': WT + '\\_tmp'}); os.makedirs(host(WT + '\\_tmp'), exist_ok=True)      # under Wine the registry decides, see split.yml
     for k, v in env.items():
         if k == 'PATH+':
             if WINE: e['WINEPATH'] = v
