@@ -125,6 +125,7 @@ def collect(app):
             base = cmd + pre + args; kind = g['kind'] if g['kind'] not in ('auto', 'ctest') else (detect(cmd + pre, cwd, ev) if exp else 'exe')
             cs = cases(kind, base, cwd, ev) if exp and kind != 'exe' else [('', [])]
             print(f'{name}: {kind}, {len(cs)} tests', flush=True)
+            if not cs: print(ask(base, cwd, ev)[0], text(os.path.join(OUT, 'list.tmp'), 1500), flush=True)
             for n, a in cs: tests.append({'name': name + (' ' + n if n else ''), 'kind': kind, 'cmd': base + a, 'cwd': cwd, 'env': ev, 'will_fail': wf, 'timeout': g.get('timeout', 60), 'alone': bool(g.get('alone'))})
     for i, t in enumerate(tests): t['n'] = i
     s = json.dumps(tests).replace(json.dumps(T)[1:-1], '{T}')

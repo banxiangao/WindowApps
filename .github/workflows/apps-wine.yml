@@ -1,0 +1,48 @@
+# Runs the test programs built by apps.yml under WineHQ's Wine on Linux: the same list of tests, every test in its own process.
+name: apps-wine
+on:
+  workflow_dispatch:
+    inputs:
+      what: {description: "ID:RUN[:SHARDS] separated by spaces (RUN = apps.yml run with the bundle)", required: true}
+      versions: {description: "package versions of wine-devel", default: "11.19~noble-1 12.0~rc3~noble-1"}
+permissions: {contents: read, actions: read}
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs: {matrix: "${{ steps.m.outputs.matrix }}"}
+    steps:
+      - id: m
+        env: {WHAT: "${{ inputs.what }}", VERS: "${{ inputs.versions }}"}
+        run: echo "matrix=$(jq -nc --arg w "$WHAT" --arg v "$VERS" '[($v|split(" ")[]|select(.!="")) as $v | ($w|split(" ")[]|select(.!="")|split(":")) as $x | ($x[2]//"1"|tonumber) as $n | range($n) | {id:$x[0],run:$x[1],k:.,n:$n,ver:$v,tag:($v|split("~noble")[0]|gsub("~";"-"))}]')" >> "$GITHUB_OUTPUT"
+  wine:
+    needs: setup
+    name: ${{ matrix.a.id }} ${{ matrix.a.tag }} ${{ matrix.a.k }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: {fail-fast: false, max-parallel: 20, matrix: {a: "${{ fromJSON(needs.setup.outputs.matrix) }}"}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/download-artifact@v4
+        with: {name: "bundle-${{ matrix.a.id }}", path: bundle, run-id: "${{ matrix.a.run }}", github-token: "${{ github.token }}"}
+      - name: Wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get -qq update; V='${{ matrix.a.ver }}'
+          sudo apt-get -qq install -y --no-install-recommends xvfb wine-devel=$V wine-devel-amd64=$V wine-devel-i386=$V > apt.log 2>&1 || { tail -30 apt.log; exit 1; }
+          if [ "${{ matrix.a.id }}" = x64dbg ]; then wget -q https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip; unzip -q python-3.12.10-embed-amd64.zip -d py; fi
+      - name: Test
+        env: {WINEDEBUG: "-all", WORKERS: "4", MAX_SECONDS: "3000", DISPLAY: ":77"}
+        run: |
+          export PATH=/opt/wine-devel/bin:$PATH WINEPREFIX=$PWD/prefix WINE_PYTHON="Z:$PWD/py/python.exe"; T=$PWD/d/a/WindowApps/WindowApps/target
+          mkdir -p "$T" out; unzip -q bundle/bundle.zip -d "$T"; rm -r bundle
+          Xvfb :77 -screen 0 1280x1024x24 >/dev/null 2>&1 & sleep 2
+          WINEDLLOVERRIDES='mscoree,mshtml=' wineboot -i >/dev/null 2>&1; wineserver -w; ln -sfn $PWD/d $WINEPREFIX/dosdevices/d:; wine --version | tee out/version.txt
+          wineserver -p; wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1 </dev/null
+          python3 harness/apps/run_apps.py wine "$T" "$PWD/d" "$PWD/out" ${{ matrix.a.k }}/${{ matrix.a.n }} > out/test.log 2>&1 </dev/null || true
+          tail -5 out/test.log; wineserver -k || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "wine-${{ matrix.a.tag }}-${{ matrix.a.id }}-${{ matrix.a.k }}", path: "out/*.jsonl\nout/*.log\nout/version.txt", retention-days: 30}
